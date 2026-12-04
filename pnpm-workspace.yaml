@@ -1,0 +1,4 @@
+allowBuilds:
+  pnpm: false
+  sharp: false
+  unrs-resolver: false

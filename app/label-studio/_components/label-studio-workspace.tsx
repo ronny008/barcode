@@ -1,0 +1,1377 @@
+"use client";
+
+import React, { useMemo, useState, useSyncExternalStore } from "react";
+import {
+  Undo2,
+  Redo2,
+  Grid3X3,
+  Eye,
+  EyeOff,
+  Save,
+  Type,
+  Braces,
+  Barcode,
+  QrCode,
+  Image as ImageIcon,
+  Square,
+  Table2,
+  Hash,
+  Lock,
+  Unlock,
+  CheckCircle2,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  ChevronDown,
+  Menu,
+  X,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { NavSection, QuickPrintSidebar } from "@/app/quick-print/_components/sidebar";
+import { Ean13Barcode } from "@/app/quick-print/_components/ean13-barcode";
+import {
+  getStudioLayersSnapshot,
+  SavedTemplateRecord,
+  saveStudioLayers,
+  saveTemplateRecord,
+  subscribeProducts,
+} from "@/lib/product-store";
+import { LABEL_TEMPLATES } from "@/app/quick-print/_components/data";
+import {
+  INITIAL_STUDIO_LAYERS,
+  STUDIO_SAMPLE_DATA,
+  StudioLayer,
+  TextAlign,
+} from "./studio-data";
+
+type Unit = "mm" | "in" | "px";
+
+const DESIGN_OBJECTS: {
+  id: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: "text", label: "Text", icon: Type },
+  { id: "variable", label: "Variable", icon: Braces },
+  { id: "barcode", label: "Barcode", icon: Barcode },
+  { id: "qr", label: "QR Code", icon: QrCode },
+  { id: "image", label: "Image", icon: ImageIcon },
+  { id: "shape", label: "Shape", icon: Square },
+  { id: "table", label: "Table", icon: Table2 },
+  { id: "serial", label: "Serial No.", icon: Hash },
+];
+
+function LayerIcon({ layer }: { layer: StudioLayer }) {
+  switch (layer.id) {
+    case "product-title":
+      return <Type className="size-3.5 text-slate-500" />;
+    case "fssai-veg-mark":
+      return <CheckCircle2 className="size-3.5 text-emerald-600" />;
+    case "mrp-price":
+      return <span className="w-3.5 text-center text-[12px] font-semibold text-blue-600">₹</span>;
+    case "batch-dates":
+      return <Table2 className="size-3.5 text-slate-500" />;
+    case "ingredients":
+      return <AlignLeft className="size-3.5 text-slate-500" />;
+    case "ean13-barcode":
+      return <Barcode className="size-3.5 text-slate-500" />;
+    default:
+      return <Type className="size-3.5 text-slate-500" />;
+  }
+}
+
+export function LabelStudioWorkspace() {
+  const [activeNav, setActiveNav] = useState<NavSection>("label-studio");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const savedLayers = useSyncExternalStore(
+    subscribeProducts,
+    () => getStudioLayersSnapshot(INITIAL_STUDIO_LAYERS),
+    () => INITIAL_STUDIO_LAYERS
+  );
+
+  const [draftLayers, setDraftLayers] = useState<StudioLayer[] | null>(null);
+  const [history, setHistory] = useState<StudioLayer[][]>([]);
+  const [redoStack, setRedoStack] = useState<StudioLayer[][]>([]);
+  const [selectedLayerId, setSelectedLayerId] = useState<string>("mrp-price");
+
+  const layers = draftLayers ?? savedLayers;
+  const hasUnsavedChanges = draftLayers !== null;
+
+  const [unit, setUnit] = useState<Unit>("mm");
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [zoom, setZoom] = useState(150);
+  const [previewSample, setPreviewSample] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Save Template modal
+  const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [templateName, setTemplateName] = useState(
+    "FSSAI Food Pack — 75×50 mm (Die-Cut)"
+  );
+  const [templateVersion, setTemplateVersion] = useState("v2.4");
+  const [saveAsNew, setSaveAsNew] = useState(false);
+
+  const defaultTemplates: SavedTemplateRecord[] = useMemo(
+    () =>
+      LABEL_TEMPLATES.map((t, idx) => ({
+        id: t.id,
+        name: t.name,
+        version: idx === 0 ? "v2.4" : "v1.0",
+        dimensions: t.dimensions,
+        mediaType: t.mediaType,
+        layers: INITIAL_STUDIO_LAYERS,
+        updatedAt: "04 Dec 2026",
+      })),
+    []
+  );
+
+  const selectedLayer = useMemo(
+    () => layers.find((l) => l.id === selectedLayerId) ?? layers[2] ?? layers[0],
+    [layers, selectedLayerId]
+  );
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((prev) => (prev === msg ? null : prev));
+    }, 2800);
+  };
+
+  const commitLayerChange = (nextLayers: StudioLayer[]) => {
+    setHistory((prev) => [...prev.slice(-19), layers]);
+    setRedoStack([]);
+    setDraftLayers(nextLayers);
+  };
+
+  const handleUndo = () => {
+    if (history.length === 0) {
+      showToast("Nothing to undo");
+      return;
+    }
+    const previous = history[history.length - 1];
+    setHistory((prev) => prev.slice(0, -1));
+    setRedoStack((prev) => [...prev, layers]);
+    setDraftLayers(previous);
+  };
+
+  const handleRedo = () => {
+    if (redoStack.length === 0) {
+      showToast("Nothing to redo");
+      return;
+    }
+    const next = redoStack[redoStack.length - 1];
+    setRedoStack((prev) => prev.slice(0, -1));
+    setHistory((prev) => [...prev, layers]);
+    setDraftLayers(next);
+  };
+
+  const handleSaveTemplate = () => {
+    setSaveModalOpen(true);
+  };
+
+  const handleConfirmSaveTemplate = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName =
+      templateName.trim() || "FSSAI Food Pack — 75×50 mm (Die-Cut)";
+    const cleanVersion = templateVersion.trim() || "v2.4";
+    const id = saveAsNew
+      ? `custom-${cleanName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .slice(0, 24)}-${cleanVersion}`
+      : "fssai-75x50";
+
+    saveStudioLayers(layers);
+    saveTemplateRecord(
+      {
+        id,
+        name: cleanName,
+        version: cleanVersion,
+        dimensions: "75 × 50 mm",
+        mediaType: "Thermal Die-Cut",
+        layers,
+        updatedAt: "Just now",
+      },
+      defaultTemplates
+    );
+    setDraftLayers(null);
+    setSaveModalOpen(false);
+    setSaveAsNew(false);
+    showToast(`Saved "${cleanName}" (${cleanVersion}) to Quick Print`);
+  };
+
+  const handleAddObject = (obj: { id: string; label: string }) => {
+    if (obj.id === "nutrition") {
+      const existing = layers.find((l) => l.kind === "nutrition");
+      if (existing) {
+        setSelectedLayerId(existing.id);
+        showToast("Nutrition Facts already on canvas");
+        return;
+      }
+      const newLayer: StudioLayer = {
+        id: "nutrition-facts",
+        name: "Nutrition Facts",
+        typeLabel: "FSSAI Table",
+        kind: "nutrition",
+        visible: true,
+        locked: false,
+        x: "4.0",
+        y: "25.0",
+        width: "67.0",
+        rotation: "0°",
+        sourceVariable: "{{nutrition.*}}",
+        fallbackText: "Per 100 g",
+        format: "Plain Text",
+        fontFamily: "Instrument Sans",
+        fontSize: "7.5 pt",
+        fontWeight: "Regular",
+        align: "left",
+      };
+      commitLayerChange([...layers, newLayer]);
+      setSelectedLayerId(newLayer.id);
+      showToast("Added Nutrition Facts table to canvas");
+      return;
+    }
+
+    const newId = `${obj.id}-${layers.length + 1}`;
+    const kindMap: Record<string, StudioLayer["kind"]> = {
+      text: "text",
+      variable: "variable",
+      barcode: "barcode",
+      shape: "shape",
+      table: "table",
+      serial: "serial",
+    };
+    const layerName =
+      obj.id === "shape"
+        ? "Shape Layer"
+        : obj.id === "serial"
+          ? "Serial No. Layer"
+          : `${obj.label} Layer`;
+
+    const newLayer: StudioLayer = {
+      id: newId,
+      name: layerName,
+      typeLabel: obj.label,
+      kind: kindMap[obj.id] ?? "text",
+      visible: true,
+      locked: false,
+      x: "4.0",
+      y: "22.0",
+      width: obj.id === "shape" ? "67.0" : "30.0",
+      rotation: "0°",
+      sourceVariable:
+        obj.id === "serial"
+          ? "{{job.serial}}"
+          : `{{custom.${obj.id}}}`,
+      fallbackText: obj.label,
+      format: "Plain Text",
+      fontFamily: "Instrument Sans",
+      fontSize: "9 pt",
+      fontWeight: "Medium",
+      align: "left",
+    };
+    commitLayerChange([...layers, newLayer]);
+    setSelectedLayerId(newId);
+    showToast(`Added ${layerName}`);
+  };
+
+  const toggleLayerLock = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    commitLayerChange(
+      layers.map((layer) =>
+        layer.id === id ? { ...layer, locked: !layer.locked } : layer
+      )
+    );
+  };
+
+  const updateSelectedLayer = (patch: Partial<StudioLayer>) => {
+    commitLayerChange(
+      layers.map((layer) =>
+        layer.id === selectedLayer.id ? { ...layer, ...patch } : layer
+      )
+    );
+  };
+
+  const toggleLayerVisibility = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    commitLayerChange(
+      layers.map((layer) =>
+        layer.id === id ? { ...layer, visible: !layer.visible } : layer
+      )
+    );
+  };
+
+  const isVisible = (id: string) =>
+    layers.find((l) => l.id === id)?.visible ?? true;
+
+  const isSelected = (id: string) => selectedLayer.id === id;
+
+  const selectionRing =
+    "ring-2 ring-[#2563EB] bg-blue-50/35 relative";
+
+  return (
+    <div className="flex h-screen w-full overflow-hidden bg-[#F4F6F9] text-slate-900">
+      {/* Desktop Sidebar */}
+      <div className="hidden h-full lg:block">
+        <QuickPrintSidebar
+          activeNav={activeNav}
+          onSelectNav={setActiveNav}
+          queueCount={2}
+        />
+      </div>
+
+      {/* Mobile Sidebar Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div
+            className="fixed inset-0 bg-slate-900/40"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div className="relative z-10 h-full">
+            <QuickPrintSidebar
+              activeNav={activeNav}
+              onSelectNav={(nav) => {
+                setActiveNav(nav);
+                setMobileMenuOpen(false);
+              }}
+              queueCount={2}
+            />
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              className="absolute top-3 right-3 rounded-[6px] p-1 text-slate-500 hover:bg-slate-200"
+              aria-label="Close sidebar"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Studio Shell */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        {/* Top Header */}
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3 lg:px-6">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="inline-flex size-8 items-center justify-center rounded-[8px] border border-slate-200 text-slate-600 hover:bg-slate-50 lg:hidden"
+              aria-label="Open navigation"
+            >
+              <Menu className="size-4" />
+            </button>
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+              <h1 className="text-[18px] font-bold tracking-tight text-slate-950">
+                Label Studio
+              </h1>
+              <span className="text-[13px] text-slate-500">
+                FSSAI Food Pack — 75×50 mm (v2.4)
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3.5">
+            <div className="hidden items-center gap-2 rounded-full border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-[12px] font-medium text-slate-700 sm:inline-flex">
+              <span className="size-2 rounded-full bg-emerald-500" />
+              <span>Zebra ZD421 ZPL • 300 DPI</span>
+            </div>
+
+            <div className="flex items-center gap-2.5 border-l border-slate-200 pl-3.5">
+              <div className="flex size-8 items-center justify-center rounded-full bg-[#0F294A] text-[11.5px] font-bold text-white">
+                AM
+              </div>
+              <div className="leading-tight">
+                <div className="text-[12.5px] font-semibold text-slate-900">
+                  Aarav Mehta
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Printer Operator
+                </div>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        {/* Sub-Toolbar */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2 lg:px-5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Undo / Redo */}
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={history.length === 0}
+                className="inline-flex size-7.5 items-center justify-center rounded-[6px] border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                title="Undo"
+                aria-label="Undo"
+              >
+                <Undo2 className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleRedo}
+                disabled={redoStack.length === 0}
+                className="inline-flex size-7.5 items-center justify-center rounded-[6px] border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                title="Redo"
+                aria-label="Redo"
+              >
+                <Redo2 className="size-3.5" />
+              </button>
+            </div>
+
+            <div className="h-4 w-px bg-slate-200" />
+
+            {/* Units */}
+            <div className="inline-flex items-center rounded-[7px] border border-slate-200 bg-slate-50 p-0.5">
+              {(["mm", "in", "px"] as Unit[]).map((u) => (
+                <button
+                  key={u}
+                  type="button"
+                  onClick={() => setUnit(u)}
+                  className={cn(
+                    "rounded-[5px] px-2 py-0.5 text-[11.5px] font-medium transition-colors",
+                    unit === u
+                      ? "bg-white text-slate-900 shadow-2xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  )}
+                >
+                  {u}
+                </button>
+              ))}
+            </div>
+
+            {/* Snap Toggle */}
+            <button
+              type="button"
+              onClick={() => setSnapEnabled((v) => !v)}
+              className={cn(
+                "inline-flex h-7.5 items-center gap-1.5 rounded-[7px] border px-2.5 text-[12px] font-medium transition-colors",
+                snapEnabled
+                  ? "border-blue-300 bg-[#EFF6FF] text-[#1D4ED8]"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              )}
+            >
+              <Grid3X3 className="size-3.5" />
+              <span>Snap</span>
+            </button>
+
+            {/* Zoom */}
+            <button
+              type="button"
+              onClick={() =>
+                setZoom((z) => (z === 150 ? 125 : z === 125 ? 100 : 150))
+              }
+              className="px-1.5 font-mono text-[12px] font-medium text-slate-600 hover:text-slate-900"
+              title="Cycle zoom level"
+            >
+              {zoom}%
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {toast && (
+              <span className="hidden rounded-full bg-emerald-50 px-2.5 py-1 text-[11.5px] font-medium text-emerald-700 ring-1 ring-emerald-200 sm:inline-block">
+                {toast}
+              </span>
+            )}
+            {hasUnsavedChanges && !toast && (
+              <span className="hidden rounded-full bg-amber-50 px-2.5 py-1 text-[11.5px] font-medium text-amber-700 ring-1 ring-amber-200 sm:inline-block">
+                Unsaved changes
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setPreviewSample((v) => !v)}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-[8px] border px-3 text-[12.5px] font-medium transition-colors",
+                previewSample
+                  ? "border-blue-500 bg-[#EFF6FF] text-[#1D4ED8]"
+                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+              )}
+            >
+              <Eye className="size-3.5" />
+              <span>Preview Sample Data</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveTemplate}
+              className="inline-flex h-8 items-center gap-1.5 rounded-[8px] bg-[#0F294A] px-3.5 text-[12.5px] font-semibold text-white shadow-xs transition-colors hover:bg-[#163863]"
+            >
+              <Save className="size-3.5" />
+              <span>{hasUnsavedChanges ? "Save Template*" : "Save Template"}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* 3-Pane Studio Body */}
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          {/* Left Panel: Design Objects + Layers */}
+          <aside className="hidden w-[240px] shrink-0 flex-col border-r border-slate-200 bg-white md:flex">
+            <div className="flex-1 overflow-y-auto p-3.5">
+              {/* Design Objects */}
+              <div>
+                <h2 className="text-[11.5px] font-semibold text-slate-700">
+                  Design Objects
+                </h2>
+                <div className="mt-2 grid grid-cols-2 gap-1.5">
+                  {DESIGN_OBJECTS.map((obj) => {
+                    const Icon = obj.icon;
+                    return (
+                      <button
+                        key={obj.id}
+                        type="button"
+                        onClick={() => handleAddObject(obj)}
+                        className="flex h-8 items-center gap-1.5 rounded-[7px] border border-slate-200 bg-white px-2.5 text-left text-[12px] font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50"
+                      >
+                        <Icon className="size-3.5 shrink-0 text-slate-500" />
+                        <span className="truncate">{obj.label}</span>
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleAddObject({
+                        id: "nutrition",
+                        label: "Nutrition Facts",
+                      })
+                    }
+                    className={cn(
+                      "col-span-2 flex h-8 items-center justify-between rounded-[7px] border px-2.5 text-left text-[12px] font-medium transition-colors",
+                      layers.some((l) => l.kind === "nutrition")
+                        ? "border-blue-300 bg-[#EFF6FF] text-[#1D4ED8]"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                    )}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Table2 className="size-3.5 shrink-0" />
+                      <span>Nutrition Facts</span>
+                    </span>
+                    {layers.some((l) => l.kind === "nutrition") && (
+                      <span className="text-[10.5px] font-semibold text-blue-600">
+                        Added
+                      </span>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Layers */}
+              <div className="mt-5">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-[11.5px] font-semibold text-slate-700">
+                    Layers ({layers.length})
+                  </h2>
+                  <span className="text-[11px] text-slate-400">Page 1</span>
+                </div>
+
+                <div className="mt-2 space-y-1">
+                  {layers.map((layer) => {
+                    const active = layer.id === selectedLayer.id;
+                    return (
+                      <div
+                        key={layer.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setSelectedLayerId(layer.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSelectedLayerId(layer.id);
+                          }
+                        }}
+                        className={cn(
+                          "flex cursor-pointer items-center justify-between rounded-[7px] border px-2.5 py-1.5 text-[12px] transition-colors",
+                          active
+                            ? "border-blue-400 bg-[#EFF6FF] font-semibold text-[#1D4ED8]"
+                            : "border-transparent text-slate-700 hover:bg-slate-100/80"
+                        )}
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <LayerIcon layer={layer} />
+                          <span className="truncate">{layer.name}</span>
+                        </span>
+
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={(e) => toggleLayerLock(layer.id, e)}
+                            className="rounded p-0.5 text-slate-400 hover:text-slate-700"
+                            aria-label={
+                              layer.locked ? "Unlock layer" : "Lock layer"
+                            }
+                          >
+                            {layer.locked ? (
+                              <Lock className="size-3 text-slate-500" />
+                            ) : (
+                              <Unlock className="size-3 text-slate-300" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => toggleLayerVisibility(layer.id, e)}
+                            className="rounded p-0.5 text-slate-400 hover:text-slate-700"
+                            aria-label={
+                              layer.visible ? "Hide layer" : "Show layer"
+                            }
+                          >
+                            {layer.visible ? (
+                              <Eye className="size-3.5" />
+                            ) : (
+                              <EyeOff className="size-3.5 text-slate-300" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Template Status Footer */}
+            <div className="border-t border-slate-200 px-3.5 py-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11.5px] font-medium text-slate-500">
+                  Template Status
+                </span>
+                <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
+                  Approved
+                </span>
+              </div>
+              <div className="mt-1 font-mono text-[11px] text-slate-500">
+                75 × 50 mm • Default
+              </div>
+            </div>
+          </aside>
+
+          {/* Center Canvas Area */}
+          <main className="relative flex flex-1 items-center justify-center overflow-auto bg-[#EEF2F6] p-6 sm:p-10">
+            <div
+              className="origin-center transition-transform duration-150"
+              style={{
+                transform: `scale(${zoom / 150})`,
+              }}
+            >
+              {/* Horizontal Ruler */}
+              <div className="mb-1.5 ml-7 flex w-[410px] justify-between font-mono text-[10px] text-slate-400 select-none">
+                <span>0</span>
+                <span>15</span>
+                <span>30</span>
+                <span>45</span>
+                <span>60</span>
+                <span>75 mm</span>
+              </div>
+
+              <div className="flex items-stretch">
+                {/* Vertical Ruler */}
+                <div className="mr-2 flex w-5 flex-col justify-between py-0.5 text-right font-mono text-[10px] text-slate-400 select-none">
+                  <span>0</span>
+                  <span>25</span>
+                  <span>50</span>
+                </div>
+
+                {/* Label Canvas (75x50mm aspect ratio) */}
+                <div
+                  className="relative w-[410px] rounded-[6px] border border-slate-300 bg-white p-4 shadow-md"
+                  style={{
+                    backgroundImage: snapEnabled
+                      ? "linear-gradient(to right, rgba(226, 232, 240, 0.45) 1px, transparent 1px), linear-gradient(to bottom, rgba(226, 232, 240, 0.45) 1px, transparent 1px)"
+                      : undefined,
+                    backgroundSize: snapEnabled ? "14px 14px" : undefined,
+                  }}
+                >
+                  {/* Row 1: Organization + Product Title + Veg Mark */}
+                  <div className="flex items-start justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLayerId("product-title")}
+                      className={cn(
+                        "rounded-[3px] px-1 py-0.5 text-left transition-all",
+                        !isVisible("product-title") && "opacity-25",
+                        isSelected("product-title") && selectionRing
+                      )}
+                    >
+                      <div className="font-mono text-[9.5px] font-medium tracking-wider text-slate-500">
+                        {previewSample
+                          ? STUDIO_SAMPLE_DATA.organizationName
+                          : "{{ORGANIZATION.NAME}}"}
+                      </div>
+                      <div className="mt-0.5 text-[15px] leading-tight font-bold text-slate-950">
+                        {previewSample
+                          ? STUDIO_SAMPLE_DATA.productName
+                          : "{{product.name}}"}
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLayerId("fssai-veg-mark")}
+                      className={cn(
+                        "mt-0.5 flex size-4.5 shrink-0 items-center justify-center rounded-[2px] border-[1.5px] border-emerald-700 bg-white",
+                        !isVisible("fssai-veg-mark") && "opacity-25",
+                        isSelected("fssai-veg-mark") && selectionRing
+                      )}
+                      title="FSSAI Veg Mark"
+                    >
+                      <span className="size-2 rounded-full bg-emerald-700" />
+                    </button>
+                  </div>
+
+                  {/* Row 2: Net Wt + MRP Price */}
+                  <div className="mt-3.5 flex items-center justify-between gap-2">
+                    <div className="text-[11px] text-slate-700">
+                      Net Wt:{" "}
+                      <span className="font-mono font-medium text-slate-900">
+                        {previewSample
+                          ? STUDIO_SAMPLE_DATA.netWeight
+                          : "{{product.netWeight}}"}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLayerId("mrp-price")}
+                      className={cn(
+                        "rounded-[3px] px-2 py-1 transition-all",
+                        selectedLayer.align === "left" && "text-left",
+                        selectedLayer.align === "center" && "text-center",
+                        selectedLayer.align === "right" && "text-right",
+                        !isVisible("mrp-price") && "opacity-25",
+                        isSelected("mrp-price") && selectionRing
+                      )}
+                    >
+                      {isSelected("mrp-price") && (
+                        <>
+                          <span className="absolute -top-1 -left-1 size-2 border border-[#2563EB] bg-white" />
+                          <span className="absolute -top-1 -right-1 size-2 border border-[#2563EB] bg-white" />
+                          <span className="absolute -bottom-1 -left-1 size-2 border border-[#2563EB] bg-white" />
+                          <span className="absolute -right-1 -bottom-1 size-2 border border-[#2563EB] bg-white" />
+                        </>
+                      )}
+                      <div className="text-[13px] font-bold text-slate-950">
+                        MRP ₹
+                        {previewSample
+                          ? STUDIO_SAMPLE_DATA.mrp
+                          : "{{product.mrp}}"}
+                      </div>
+                      <div className="text-[9px] text-slate-500">
+                        (Incl. of all taxes)
+                      </div>
+                    </button>
+                  </div>
+
+                  {/* Row 3: Batch & Dates */}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedLayerId("batch-dates")}
+                    className={cn(
+                      "mt-3 grid w-full grid-cols-3 gap-2 rounded-[5px] border border-slate-200/80 bg-slate-100/85 px-2.5 py-2 text-left transition-all",
+                      !isVisible("batch-dates") && "opacity-25",
+                      isSelected("batch-dates") && selectionRing
+                    )}
+                  >
+                    <div>
+                      <div className="text-[9px] font-semibold text-slate-600">
+                        Batch No.
+                      </div>
+                      <div className="mt-0.5 font-mono text-[9.5px] leading-tight text-slate-800">
+                        {previewSample
+                          ? STUDIO_SAMPLE_DATA.batchNumber
+                          : "{{batch.batchNumber}}"}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[9px] font-semibold text-slate-600">
+                        Mfg. Date
+                      </div>
+                      <div className="mt-0.5 font-mono text-[9.5px] leading-tight text-slate-800">
+                        {previewSample
+                          ? STUDIO_SAMPLE_DATA.manufacturingDate
+                          : "{{batch.manufacturingDate}}"}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[9px] font-semibold text-slate-600">
+                        Use By
+                      </div>
+                      <div className="mt-0.5 font-mono text-[9.5px] leading-tight text-slate-800">
+                        {previewSample
+                          ? STUDIO_SAMPLE_DATA.expiryDate
+                          : "{{batch.expiryDate}}"}
+                      </div>
+                    </div>
+                  </button>
+
+                  {/* Row 4: Ingredients */}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedLayerId("ingredients")}
+                    className={cn(
+                      "mt-3 block w-full rounded-[3px] px-1 py-0.5 text-left text-[10px] text-slate-700 transition-all",
+                      !isVisible("ingredients") && "opacity-25",
+                      isSelected("ingredients") && selectionRing
+                    )}
+                  >
+                    <span className="font-semibold text-slate-800">
+                      Ingredients:
+                    </span>{" "}
+                    <span className="font-mono text-[9.5px]">
+                      {previewSample
+                        ? STUDIO_SAMPLE_DATA.ingredients
+                        : "{{product.ingredients}}"}
+                    </span>
+                  </button>
+
+                  {/* Dynamic Added Layers (Shapes, Serial No., Nutrition Facts, etc.) */}
+                  {layers
+                    .filter(
+                      (l) =>
+                        ![
+                          "product-title",
+                          "fssai-veg-mark",
+                          "mrp-price",
+                          "batch-dates",
+                          "ingredients",
+                          "ean13-barcode",
+                        ].includes(l.id)
+                    )
+                    .map((layer) => {
+                      if (layer.kind === "shape") {
+                        return (
+                          <button
+                            key={layer.id}
+                            type="button"
+                            onClick={() => setSelectedLayerId(layer.id)}
+                            className={cn(
+                              "mt-2 block h-3.5 w-full rounded-[4px] border border-slate-400 bg-slate-100/75 transition-all",
+                              !layer.visible && "opacity-25",
+                              isSelected(layer.id) && selectionRing
+                            )}
+                            aria-label={layer.name}
+                          />
+                        );
+                      }
+
+                      if (layer.kind === "serial") {
+                        return (
+                          <button
+                            key={layer.id}
+                            type="button"
+                            onClick={() => setSelectedLayerId(layer.id)}
+                            className={cn(
+                              "mt-2.5 block w-full rounded-[3px] px-1 py-0.5 text-left font-mono text-[10px] text-slate-800 transition-all",
+                              !layer.visible && "opacity-25",
+                              isSelected(layer.id) && selectionRing
+                            )}
+                          >
+                            {previewSample
+                              ? STUDIO_SAMPLE_DATA.serial
+                              : layer.sourceVariable}
+                          </button>
+                        );
+                      }
+
+                      if (layer.kind === "nutrition") {
+                        const n = STUDIO_SAMPLE_DATA.nutrition;
+                        return (
+                          <button
+                            key={layer.id}
+                            type="button"
+                            onClick={() => setSelectedLayerId(layer.id)}
+                            className={cn(
+                              "mt-2.5 block w-full rounded-[4px] border border-slate-300 bg-white p-2 text-left transition-all",
+                              !layer.visible && "opacity-25",
+                              isSelected(layer.id) && selectionRing
+                            )}
+                          >
+                            <div className="flex items-center justify-between border-b border-slate-300 pb-1">
+                              <span className="text-[9px] font-bold tracking-wide text-slate-900 uppercase">
+                                NUTRITIONAL INFORMATION
+                              </span>
+                              <span className="font-mono text-[8px] text-slate-600">
+                                Serving:{" "}
+                                {previewSample
+                                  ? n.servingSize
+                                  : "{{nutrition.servingSize}}"}
+                              </span>
+                            </div>
+                            <table className="mt-1 w-full border-collapse text-[8px]">
+                              <thead>
+                                <tr className="border-b border-slate-200 text-slate-600">
+                                  <th className="py-0.5 text-left font-semibold">
+                                    Nutrients
+                                  </th>
+                                  <th className="py-0.5 text-right font-semibold">
+                                    Per 100 g
+                                  </th>
+                                  <th className="py-0.5 text-right font-semibold">
+                                    % RDA*
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100 text-slate-800">
+                                {[
+                                  {
+                                    label: "Energy",
+                                    val: previewSample
+                                      ? n.energy
+                                      : "{{nutrition.energy}}",
+                                    rda: previewSample ? n.energyRda : "{{rda}}",
+                                    bold: true,
+                                  },
+                                  {
+                                    label: "Protein",
+                                    val: previewSample
+                                      ? n.protein
+                                      : "{{nutrition.protein}}",
+                                    rda: "—",
+                                    bold: true,
+                                  },
+                                  {
+                                    label: "Carbohydrate",
+                                    val: previewSample
+                                      ? n.carbs
+                                      : "{{nutrition.carbs}}",
+                                    rda: "—",
+                                    bold: true,
+                                  },
+                                  {
+                                    label: "Total Sugars",
+                                    val: previewSample
+                                      ? n.totalSugars
+                                      : "{{nutrition.totalSugars}}",
+                                    rda: "—",
+                                    indent: true,
+                                  },
+                                  {
+                                    label: "Added Sugars",
+                                    val: previewSample
+                                      ? n.addedSugars
+                                      : "{{nutrition.addedSugars}}",
+                                    rda: previewSample
+                                      ? n.addedSugarsRda
+                                      : "{{rda}}",
+                                    indent: true,
+                                  },
+                                  {
+                                    label: "Total Fat",
+                                    val: previewSample
+                                      ? n.totalFat
+                                      : "{{nutrition.totalFat}}",
+                                    rda: previewSample
+                                      ? n.totalFatRda
+                                      : "{{rda}}",
+                                    bold: true,
+                                  },
+                                  {
+                                    label: "Saturated Fat",
+                                    val: previewSample
+                                      ? n.satFat
+                                      : "{{nutrition.satFat}}",
+                                    rda: previewSample ? n.satFatRda : "{{rda}}",
+                                    indent: true,
+                                  },
+                                  {
+                                    label: "Sodium",
+                                    val: previewSample
+                                      ? n.sodium
+                                      : "{{nutrition.sodium}}",
+                                    rda: previewSample ? n.sodiumRda : "{{rda}}",
+                                    bold: true,
+                                  },
+                                ].map((row) => (
+                                  <tr key={row.label}>
+                                    <td
+                                      className={cn(
+                                        "py-0.5",
+                                        row.bold && "font-semibold",
+                                        row.indent && "pl-2 text-slate-600"
+                                      )}
+                                    >
+                                      {row.label}
+                                    </td>
+                                    <td className="py-0.5 text-right font-mono">
+                                      {row.val}
+                                    </td>
+                                    <td className="py-0.5 text-right font-mono">
+                                      {row.rda}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                            <div className="mt-1 border-t border-slate-200 pt-1 text-[7px] text-slate-500">
+                              *Per serve % RDA based on 2000 kcal adult diet
+                              (FSSAI / ICMR-NIN).
+                            </div>
+                          </button>
+                        );
+                      }
+
+                      return (
+                        <button
+                          key={layer.id}
+                          type="button"
+                          onClick={() => setSelectedLayerId(layer.id)}
+                          className={cn(
+                            "mt-2 block w-full rounded-[3px] px-1 py-0.5 text-left font-mono text-[9.5px] text-slate-800 transition-all",
+                            !layer.visible && "opacity-25",
+                            isSelected(layer.id) && selectionRing
+                          )}
+                        >
+                          {previewSample
+                            ? layer.fallbackText
+                            : layer.sourceVariable}
+                        </button>
+                      );
+                    })}
+
+                  {/* Row 5: FSSAI & Barcode */}
+                  <div className="mt-3.5 flex items-end justify-between gap-2 border-t border-slate-100 pt-2.5">
+                    <div>
+                      <div className="text-[9px] font-medium text-slate-500">
+                        FSSAI Lic. No.
+                      </div>
+                      <div className="mt-0.5 font-mono text-[9.5px] font-medium text-slate-800">
+                        {previewSample
+                          ? STUDIO_SAMPLE_DATA.fssai
+                          : "{{organization.fssai}}"}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLayerId("ean13-barcode")}
+                      className={cn(
+                        "rounded-[3px] p-1 transition-all",
+                        !isVisible("ean13-barcode") && "opacity-25",
+                        isSelected("ean13-barcode") && selectionRing
+                      )}
+                    >
+                      <Ean13Barcode
+                        code={
+                          previewSample
+                            ? STUDIO_SAMPLE_DATA.barcode
+                            : STUDIO_SAMPLE_DATA.barcode
+                        }
+                      />
+                      {!previewSample && (
+                        <div className="-mt-0.5 bg-white font-mono text-[9px] text-slate-700">
+                          {"{{product.barcode}}"}
+                        </div>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </main>
+
+          {/* Right Inspector Panel */}
+          <aside className="hidden w-[276px] shrink-0 flex-col overflow-y-auto border-l border-slate-200 bg-white p-4 xl:flex">
+            {/* Layer Header */}
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <span className="text-[13.5px] font-bold text-slate-900">
+                {selectedLayer.name}
+              </span>
+              <span className="text-[11px] font-medium text-slate-400">
+                {selectedLayer.typeLabel}
+              </span>
+            </div>
+
+            {/* Transform */}
+            <div className="border-b border-slate-100 py-4">
+              <h3 className="text-[12px] font-semibold text-slate-800">
+                Transform
+              </h3>
+              <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] text-slate-500">
+                    X ({unit})
+                  </label>
+                  <input
+                    type="text"
+                    value={selectedLayer.x}
+                    onChange={(e) => updateSelectedLayer({ x: e.target.value })}
+                    className="mt-1 h-8.5 w-full rounded-[7px] border border-slate-200 bg-white px-2.5 font-mono text-[12px] text-slate-900 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500">
+                    Y ({unit})
+                  </label>
+                  <input
+                    type="text"
+                    value={selectedLayer.y}
+                    onChange={(e) => updateSelectedLayer({ y: e.target.value })}
+                    className="mt-1 h-8.5 w-full rounded-[7px] border border-slate-200 bg-white px-2.5 font-mono text-[12px] text-slate-900 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500">
+                    Width ({unit})
+                  </label>
+                  <input
+                    type="text"
+                    value={selectedLayer.width}
+                    onChange={(e) =>
+                      updateSelectedLayer({ width: e.target.value })
+                    }
+                    className="mt-1 h-8.5 w-full rounded-[7px] border border-slate-200 bg-white px-2.5 font-mono text-[12px] text-slate-900 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500">
+                    Rotation
+                  </label>
+                  <input
+                    type="text"
+                    value={selectedLayer.rotation}
+                    onChange={(e) =>
+                      updateSelectedLayer({ rotation: e.target.value })
+                    }
+                    className="mt-1 h-8.5 w-full rounded-[7px] border border-slate-200 bg-white px-2.5 font-mono text-[12px] text-slate-900 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Data Binding */}
+            <div className="border-b border-slate-100 py-4">
+              <h3 className="text-[12px] font-semibold text-slate-800">
+                Data Binding
+              </h3>
+
+              <div className="mt-2.5 space-y-2.5">
+                <div>
+                  <label className="block text-[11px] text-slate-500">
+                    Source Variable
+                  </label>
+                  <input
+                    type="text"
+                    value={selectedLayer.sourceVariable}
+                    onChange={(e) =>
+                      updateSelectedLayer({ sourceVariable: e.target.value })
+                    }
+                    className="mt-1 h-8.5 w-full rounded-[7px] border border-blue-200 bg-[#EFF6FF] px-2.5 font-mono text-[12px] text-blue-800 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-slate-500">
+                    Fallback Text
+                  </label>
+                  <input
+                    type="text"
+                    value={selectedLayer.fallbackText}
+                    onChange={(e) =>
+                      updateSelectedLayer({ fallbackText: e.target.value })
+                    }
+                    className="mt-1 h-8.5 w-full rounded-[7px] border border-slate-200 bg-white px-2.5 font-mono text-[12px] text-slate-900 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-slate-500">
+                    Format
+                  </label>
+                  <div className="relative mt-1">
+                    <select
+                      value={selectedLayer.format}
+                      onChange={(e) =>
+                        updateSelectedLayer({ format: e.target.value })
+                      }
+                      className="h-8.5 w-full appearance-none rounded-[7px] border border-slate-200 bg-white pr-8 pl-2.5 text-[12px] font-medium text-slate-800 focus:border-blue-500 focus:outline-none"
+                    >
+                      <option value="Currency (₹ 0.00)">
+                        Currency (₹ 0.00)
+                      </option>
+                      <option value="Plain Text">Plain Text</option>
+                      <option value="Date (DD MMM YYYY)">
+                        Date (DD MMM YYYY)
+                      </option>
+                      <option value="FSSAI Symbol">FSSAI Symbol</option>
+                      <option value="EAN-13">EAN-13</option>
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-slate-500" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Typography */}
+            <div className="py-4">
+              <h3 className="text-[12px] font-semibold text-slate-800">
+                Typography
+              </h3>
+
+              <div className="mt-2.5 space-y-2.5">
+                <div className="relative">
+                  <select
+                    value={selectedLayer.fontFamily}
+                    onChange={(e) =>
+                      updateSelectedLayer({ fontFamily: e.target.value })
+                    }
+                    className="h-8.5 w-full appearance-none rounded-[7px] border border-slate-200 bg-white pr-8 pl-2.5 text-[12px] font-medium text-slate-800 focus:border-blue-500 focus:outline-none"
+                  >
+                    <option value="Instrument Sans">Instrument Sans</option>
+                    <option value="Inter">Inter</option>
+                    <option value="Geist Mono">Geist Mono</option>
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-slate-500" />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={selectedLayer.fontSize}
+                    onChange={(e) =>
+                      updateSelectedLayer({ fontSize: e.target.value })
+                    }
+                    className="h-8.5 w-full rounded-[7px] border border-slate-200 bg-white px-2.5 font-mono text-[12px] text-slate-900 focus:border-blue-500 focus:outline-none"
+                  />
+                  <div className="relative">
+                    <select
+                      value={selectedLayer.fontWeight}
+                      onChange={(e) =>
+                        updateSelectedLayer({ fontWeight: e.target.value })
+                      }
+                      className="h-8.5 w-full appearance-none rounded-[7px] border border-slate-200 bg-white pr-7 pl-2.5 text-[12px] font-medium text-slate-800 focus:border-blue-500 focus:outline-none"
+                    >
+                      <option value="Regular">Regular</option>
+                      <option value="Medium">Medium</option>
+                      <option value="Semibold">Semibold</option>
+                      <option value="Bold">Bold</option>
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-slate-500" />
+                  </div>
+                </div>
+
+                {/* Alignment Buttons */}
+                <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                  {(
+                    [
+                      { value: "left", icon: AlignLeft },
+                      { value: "center", icon: AlignCenter },
+                      { value: "right", icon: AlignRight },
+                    ] as { value: TextAlign; icon: React.ComponentType<{ className?: string }> }[]
+                  ).map((item) => {
+                    const Icon = item.icon;
+                    const active = selectedLayer.align === item.value;
+                    return (
+                      <button
+                        key={item.value}
+                        type="button"
+                        onClick={() => updateSelectedLayer({ align: item.value })}
+                        className={cn(
+                          "flex h-8 items-center justify-center rounded-[7px] border transition-colors",
+                          active
+                            ? "border-blue-400 bg-[#EFF6FF] text-[#1D4ED8]"
+                            : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                        )}
+                        aria-label={`Align ${item.value}`}
+                      >
+                        <Icon className="size-3.5" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      {/* Save Template Modal */}
+      {saveModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="w-full max-w-md rounded-[12px] border border-slate-200 bg-white p-5 shadow-lg">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h2 className="text-[15px] font-bold text-slate-900">
+                Save &amp; Publish Template
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSaveModalOpen(false)}
+                className="rounded-[6px] p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Close modal"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmSaveTemplate} className="mt-4 space-y-3">
+              <div>
+                <label className="block text-[12px] font-medium text-slate-700">
+                  Template Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={templateName}
+                  onChange={(e) => setTemplateName(e.target.value)}
+                  className="mt-1 h-9 w-full rounded-[8px] border border-slate-200 px-3 text-[13px] focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[12px] font-medium text-slate-700">
+                    Version
+                  </label>
+                  <input
+                    type="text"
+                    value={templateVersion}
+                    onChange={(e) => setTemplateVersion(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-[8px] border border-slate-200 px-3 font-mono text-[12.5px] focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[12px] font-medium text-slate-700">
+                    Layers Included
+                  </label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={`${layers.length} layers (75×50 mm)`}
+                    className="mt-1 h-9 w-full rounded-[8px] border border-slate-200 bg-slate-50 px-3 text-[12.5px] text-slate-600 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <label className="flex cursor-pointer items-center gap-2 pt-1 text-[12.5px] text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={saveAsNew}
+                  onChange={(e) => setSaveAsNew(e.target.checked)}
+                  className="size-4 rounded border-slate-300 text-[#0F294A]"
+                />
+                <span>Save as a new template in Quick Print dropdown</span>
+              </label>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSaveModalOpen(false)}
+                  className="h-9 rounded-[8px] border border-slate-200 px-4 text-[12.5px] font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="h-9 rounded-[8px] bg-[#0F294A] px-4 text-[12.5px] font-semibold text-white hover:bg-[#163863]"
+                >
+                  Save &amp; Publish
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
