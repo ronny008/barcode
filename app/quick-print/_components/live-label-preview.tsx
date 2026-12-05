@@ -55,7 +55,7 @@ export const LiveLabelPreview = React.memo(function LiveLabelPreview({
       {/* Preview Stage */}
       <div className="mt-4 rounded-[10px] border border-slate-200/80 bg-[#F1F5F9] p-4 sm:p-5">
         {/* Thermal Label */}
-        <div className="mx-auto max-w-[330px] rounded-[8px] border border-slate-300/90 bg-white p-4 shadow-sm">
+        <div className="label-paper mx-auto max-w-[330px] rounded-[8px] border border-slate-300/90 bg-white p-4 shadow-sm">
           {/* Top Row: Company + Title + Veg Mark */}
           <div className="flex items-start justify-between gap-3">
             <div>

@@ -7,6 +7,7 @@ import {
   NavSection,
   QuickPrintSidebar,
 } from "@/app/quick-print/_components/sidebar";
+import { ThemeToggle } from "@/components/theme-toggle";
 import {
   ConfiguredPrinter,
   DesktopAgent,
@@ -105,6 +106,7 @@ export function PrintersAgentsWorkspace() {
           </div>
 
           <div className="flex items-center gap-3.5">
+            <ThemeToggle />
             <div className="hidden items-center gap-2 rounded-full border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-[12px] font-medium text-slate-700 sm:inline-flex">
               <span className="size-2 rounded-full bg-emerald-500" />
               <span>Zebra ZD421 ZPL • 300 DPI</span>
@@ -163,7 +165,16 @@ export function PrintersAgentsWorkspace() {
             </div>
 
             <div className="mt-3.5 grid grid-cols-1 gap-4 md:grid-cols-2">
-              {agents.map((agent) => (
+              {agents.length === 0 ? (
+                <div className="col-span-full rounded-[12px] border border-dashed border-slate-200 bg-white py-8 text-center text-[13px] text-slate-500">
+                  No desktop printing agents paired yet. Click{" "}
+                  <span className="font-semibold text-slate-800">
+                    Pair Desktop Agent
+                  </span>{" "}
+                  to connect a Windows workstation.
+                </div>
+              ) : (
+                agents.map((agent) => (
                 <div
                   key={agent.id}
                   className="flex items-center justify-between gap-4 rounded-[12px] border border-slate-200 bg-white px-5 py-4 shadow-xs"
@@ -203,7 +214,8 @@ export function PrintersAgentsWorkspace() {
                     {agent.actionLabel}
                   </button>
                 </div>
-              ))}
+              ))
+              )}
             </div>
           </section>
 
@@ -214,7 +226,12 @@ export function PrintersAgentsWorkspace() {
             </h2>
 
             <div className="mt-3.5 grid grid-cols-1 gap-4 md:grid-cols-3">
-              {printers.map((printer) => (
+              {printers.length === 0 ? (
+                <div className="col-span-full rounded-[12px] border border-dashed border-slate-200 bg-white py-8 text-center text-[13px] text-slate-500">
+                  No thermal or receipt printers configured yet.
+                </div>
+              ) : (
+                printers.map((printer) => (
                 <div
                   key={printer.id}
                   onClick={() => handleSetDefault(printer.id)}
@@ -296,7 +313,8 @@ export function PrintersAgentsWorkspace() {
                     </button>
                   </div>
                 </div>
-              ))}
+              ))
+              )}
             </div>
           </section>
         </main>

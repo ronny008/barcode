@@ -16,6 +16,7 @@ import {
   NavSection,
   QuickPrintSidebar,
 } from "@/app/quick-print/_components/sidebar";
+import { ThemeToggle } from "@/components/theme-toggle";
 import {
   COMPANY_INFO,
   PRODUCTS as QUICK_PRINT_DEFAULTS,
@@ -154,6 +155,7 @@ export function ProductDetailWorkspace({
           </div>
 
           <div className="flex items-center gap-3.5">
+            <ThemeToggle />
             <div className="hidden items-center gap-2 rounded-full border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-[12px] font-medium text-slate-700 sm:inline-flex">
               <span className="size-2 rounded-full bg-emerald-500" />
               <span>Zebra ZD421 ZPL • 300 DPI</span>
@@ -396,7 +398,7 @@ export function ProductDetailWorkspace({
                   </div>
 
                   <div className="mt-4 rounded-[10px] border border-slate-200/80 bg-[#F1F5F9] p-4 sm:p-5">
-                    <div className="mx-auto max-w-[330px] rounded-[8px] border border-slate-300/90 bg-white p-4 shadow-sm">
+                    <div className="label-paper mx-auto max-w-[330px] rounded-[8px] border border-slate-300/90 bg-white p-4 shadow-sm">
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <div className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">

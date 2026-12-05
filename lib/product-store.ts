@@ -4,12 +4,12 @@ import type { QueueJob } from "@/app/print-queue/_components/queue-data";
 import type { StudioLayer } from "@/app/label-studio/_components/studio-data";
 import type { BatchRecord } from "@/app/batches/_components/batches-data";
 
-const QUICK_PRINT_KEY = "labelcraft_quick_print_products_v1";
-const CATALOG_KEY = "labelcraft_catalog_products_v2";
-const QUEUE_KEY = "labelcraft_print_queue_v1";
+const QUICK_PRINT_KEY = "labelcraft_quick_print_products_v2";
+const CATALOG_KEY = "labelcraft_catalog_products_v3";
+const QUEUE_KEY = "labelcraft_print_queue_v2";
 const STUDIO_KEY = "labelcraft_studio_layers_v1";
-const TEMPLATES_KEY = "labelcraft_saved_templates_v1";
-const BATCHES_KEY = "labelcraft_batches_v1";
+const TEMPLATES_KEY = "labelcraft_saved_templates_v2";
+const BATCHES_KEY = "labelcraft_batches_v2";
 const STORE_EVENT = "labelcraft-products-updated";
 
 export interface SavedTemplateRecord {
@@ -66,7 +66,7 @@ export function getQuickPrintSnapshot(fallback: ProductSku[]): ProductSku[] {
       return cachedQuickPrintParsed;
     }
     const parsed = JSON.parse(raw) as ProductSku[];
-    if (Array.isArray(parsed) && parsed.length > 0) {
+    if (Array.isArray(parsed)) {
       cachedQuickPrintRaw = raw;
       cachedQuickPrintParsed = parsed;
       return parsed;
@@ -101,7 +101,7 @@ export function getCatalogSnapshot(
       return cachedCatalogParsed;
     }
     const parsed = JSON.parse(raw) as CatalogProduct[];
-    if (Array.isArray(parsed) && parsed.length > 0) {
+    if (Array.isArray(parsed)) {
       cachedCatalogRaw = raw;
       cachedCatalogParsed = parsed;
       return parsed;
@@ -188,7 +188,7 @@ export function getQueueSnapshot(fallback: QueueJob[]): QueueJob[] {
       return cachedQueueParsed;
     }
     const parsed = JSON.parse(raw) as QueueJob[];
-    if (Array.isArray(parsed) && parsed.length > 0) {
+    if (Array.isArray(parsed)) {
       cachedQueueRaw = raw;
       cachedQueueParsed = parsed;
       return parsed;
@@ -223,7 +223,7 @@ export function getNextPrintJobId(
 ): string {
   const existing = getQueueSnapshot(fallbackQueue);
   const allIds = [...existing.map((j) => j.id), ...extraIds];
-  let maxNum = 8494;
+  let maxNum = 1000;
   for (const id of allIds) {
     const match = /^#PJ-(\d+)$/.exec(id);
     if (match) {
@@ -322,7 +322,7 @@ export function getBatchesSnapshot(fallback: BatchRecord[]): BatchRecord[] {
       return cachedBatchesParsed;
     }
     const parsed = JSON.parse(raw) as BatchRecord[];
-    if (Array.isArray(parsed) && parsed.length > 0) {
+    if (Array.isArray(parsed)) {
       cachedBatchesRaw = raw;
       cachedBatchesParsed = parsed;
       return parsed;

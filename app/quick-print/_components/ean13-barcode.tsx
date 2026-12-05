@@ -4,6 +4,7 @@ import React, { useMemo } from "react";
 
 interface Ean13BarcodeProps {
   code: string;
+  fluid?: boolean;
 }
 
 const L_PATTERNS: Record<string, string> = {
@@ -79,6 +80,7 @@ function encodeEan13(rawCode: string): string {
 
 export const Ean13Barcode = React.memo(function Ean13Barcode({
   code,
+  fluid = false,
 }: Ean13BarcodeProps) {
   const bits = useMemo(() => encodeEan13(code), [code]);
 
@@ -105,10 +107,16 @@ export const Ean13Barcode = React.memo(function Ean13Barcode({
   }, [bits]);
 
   return (
-    <div className="flex flex-col items-center select-none">
+    <div
+      className={
+        fluid
+          ? "flex w-full flex-col items-center select-none"
+          : "flex flex-col items-center select-none"
+      }
+    >
       <svg
         viewBox={`0 0 ${bits.length} 36`}
-        className="h-9 w-[124px]"
+        className={fluid ? "h-auto w-full" : "h-9 w-[124px]"}
         shapeRendering="crispEdges"
         aria-label={`EAN-13 barcode ${code}`}
       >

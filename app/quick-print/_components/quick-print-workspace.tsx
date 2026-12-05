@@ -38,6 +38,7 @@ import {
 import { INITIAL_STUDIO_LAYERS } from "@/app/label-studio/_components/studio-data";
 import { INITIAL_QUEUE_JOBS } from "@/app/print-queue/_components/queue-data";
 import { NavSection, QuickPrintSidebar } from "./sidebar";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { LiveLabelPreview } from "./live-label-preview";
 import { Ean13Barcode } from "./ean13-barcode";
 
@@ -120,6 +121,7 @@ export function QuickPrintWorkspace() {
   const [newUnits, setNewUnits] = useState("120");
 
   const selectedProduct = useMemo(() => {
+    if (products.length === 0) return undefined;
     if (selectedProductId) {
       const explicit = products.find((p) => p.id === selectedProductId);
       if (explicit) return explicit;
@@ -134,6 +136,7 @@ export function QuickPrintWorkspace() {
   }, [products, selectedProductId, urlSku]);
 
   const selectedBatch = useMemo(() => {
+    if (!selectedProduct) return undefined;
     if (selectedBatchId) {
       const explicit = selectedProduct.batches.find(
         (b) => b.id === selectedBatchId
@@ -149,9 +152,9 @@ export function QuickPrintWorkspace() {
     return selectedProduct.batches[0];
   }, [selectedProduct, selectedBatchId, urlBatch]);
 
-  const mrpOverride = mrpOverrideState ?? selectedProduct.mrp;
-  const batchNoOverride = batchNoOverrideState ?? selectedBatch.batchNo;
-  const useByOverride = useByOverrideState ?? selectedBatch.useByDate;
+  const mrpOverride = mrpOverrideState ?? selectedProduct?.mrp ?? "";
+  const batchNoOverride = batchNoOverrideState ?? selectedBatch?.batchNo ?? "";
+  const useByOverride = useByOverrideState ?? selectedBatch?.useByDate ?? "";
 
   const defaultTemplateRecords: SavedTemplateRecord[] = useMemo(
     () =>
@@ -262,6 +265,7 @@ export function QuickPrintWorkspace() {
   };
 
   const handleSelectBatch = (batchId: string) => {
+    if (!selectedProduct) return;
     const batch = selectedProduct.batches.find((b) => b.id === batchId);
     if (!batch) return;
     setSelectedBatchId(batch.id);
@@ -270,12 +274,16 @@ export function QuickPrintWorkspace() {
   };
 
   const handleResetOverrides = () => {
-    setMrpOverride(selectedProduct.mrp);
-    setBatchNoOverride(selectedBatch.batchNo);
-    setUseByOverride(selectedBatch.useByDate);
+    setMrpOverride(selectedProduct?.mrp ?? "");
+    setBatchNoOverride(selectedBatch?.batchNo ?? "");
+    setUseByOverride(selectedBatch?.useByDate ?? "");
   };
 
   const enqueuePrintJob = (labelCount: number, isTest = false) => {
+    if (!selectedProduct || !selectedBatch) {
+      showToast("Add or select a product first");
+      return;
+    }
     const safeCount = Math.max(1, Number.isFinite(labelCount) ? labelCount : 1);
     const activeBatchNo = batchNoOverride.trim() || selectedBatch.batchNo;
     const jobId = getNextPrintJobId(
@@ -418,6 +426,7 @@ export function QuickPrintWorkspace() {
           </div>
 
           <div className="flex items-center gap-3.5">
+            <ThemeToggle />
             {/* Printer Status Pill */}
             <div className="hidden items-center gap-2 rounded-full border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-[12px] font-medium text-slate-700 sm:inline-flex">
               <span className="size-2 rounded-full bg-emerald-500" />
@@ -531,12 +540,14 @@ export function QuickPrintWorkspace() {
                 </div>
                 {filteredProducts.length === 0 ? (
                   <div className="mt-2 rounded-[8px] border border-dashed border-slate-200 py-6 text-center text-[13px] text-slate-500">
-                    No products match &ldquo;{searchQuery}&rdquo;.
+                    {products.length === 0
+                      ? "No products added yet — click + Add Product above to create your first SKU."
+                      : `No products match "${searchQuery}".`}
                   </div>
                 ) : (
                   <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     {filteredProducts.map((product) => {
-                      const isSelected = product.id === selectedProduct.id;
+                      const isSelected = product.id === selectedProduct?.id;
                       return (
                         <button
                           key={product.id}
@@ -571,7 +582,7 @@ export function QuickPrintWorkspace() {
                 </h2>
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-amber-800">
                   <span className="size-1.5 rounded-full bg-amber-500" />
-                  {selectedBatch.shelfLifeDays} days shelf life
+                  {selectedBatch?.shelfLifeDays ?? 0} days shelf life
                 </span>
               </div>
 
@@ -586,16 +597,21 @@ export function QuickPrintWorkspace() {
                 <div className="relative mt-1.5">
                   <select
                     id="production-batch"
-                    value={selectedBatch.id}
+                    value={selectedBatch?.id ?? ""}
                     onChange={(e) => handleSelectBatch(e.target.value)}
-                    className="h-9.5 w-full appearance-none rounded-[8px] border border-slate-200 bg-white pr-8 pl-3 text-[13px] font-medium text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 focus:outline-none"
+                    disabled={!selectedProduct}
+                    className="h-9.5 w-full appearance-none rounded-[8px] border border-slate-200 bg-white pr-8 pl-3 text-[13px] font-medium text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 focus:outline-none disabled:bg-slate-50"
                   >
-                    {selectedProduct.batches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.batchNo} • Mfg: {b.mfgDate} • Use By: {b.useByDate} (
-                        {b.unitsLeft} units left)
-                      </option>
-                    ))}
+                    {!selectedProduct ? (
+                      <option value="">No batches available</option>
+                    ) : (
+                      selectedProduct.batches.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.batchNo} • Mfg: {b.mfgDate} • Use By: {b.useByDate} (
+                          {b.unitsLeft} units left)
+                        </option>
+                      ))
+                    )}
                   </select>
                   <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-slate-500" />
                 </div>
@@ -696,15 +712,18 @@ export function QuickPrintWorkspace() {
                   ))}
                   <button
                     type="button"
-                    onClick={() => setCopies(selectedBatch.unitsLeft)}
+                    disabled={!selectedBatch}
+                    onClick={() =>
+                      selectedBatch && setCopies(selectedBatch.unitsLeft)
+                    }
                     className={cn(
-                      "h-8 rounded-[8px] border px-3 text-[12px] font-medium transition-colors",
-                      copies === selectedBatch.unitsLeft
+                      "h-8 rounded-[8px] border px-3 text-[12px] font-medium transition-colors disabled:opacity-45",
+                      copies === (selectedBatch?.unitsLeft ?? -1)
                         ? "border-blue-500 bg-blue-50 text-blue-700"
                         : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                     )}
                   >
-                    Full Batch ({selectedBatch.unitsLeft})
+                    Full Batch ({selectedBatch?.unitsLeft ?? 0})
                   </button>
                 </div>
               </div>
@@ -803,7 +822,17 @@ export function QuickPrintWorkspace() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {printJobs.slice(0, 5).map((job, idx) => (
+                    {printJobs.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={5}
+                          className="py-6 text-center text-[12.5px] text-slate-500"
+                        >
+                          No recent print jobs yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      printJobs.slice(0, 5).map((job, idx) => (
                       <tr key={`${job.id}-${idx}`} className="hover:bg-slate-50/70">
                         <td className="py-2.5 pr-3 font-mono text-[12.5px] font-medium text-slate-700">
                           {job.id}
@@ -836,7 +865,8 @@ export function QuickPrintWorkspace() {
                           </button>
                         </td>
                       </tr>
-                    ))}
+                    ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -846,18 +876,30 @@ export function QuickPrintWorkspace() {
           {/* Right Column: Live Label Preview */}
           <div className="lg:col-span-5 xl:col-span-4">
             <div className="lg:sticky lg:top-6">
-              <LiveLabelPreview
-                product={selectedProduct}
-                batch={selectedBatch}
-                template={selectedTemplate}
-                mrpOverride={mrpOverride}
-                batchNoOverride={batchNoOverride}
-                useByOverride={useByOverride}
-                copies={copies}
-                onTestPrint={() => enqueuePrintJob(1, true)}
-                onPrintLabels={() => enqueuePrintJob(copies, false)}
-                isPrinting={isPrinting}
-              />
+              {selectedProduct && selectedBatch ? (
+                <LiveLabelPreview
+                  product={selectedProduct}
+                  batch={selectedBatch}
+                  template={selectedTemplate}
+                  mrpOverride={mrpOverride}
+                  batchNoOverride={batchNoOverride}
+                  useByOverride={useByOverride}
+                  copies={copies}
+                  onTestPrint={() => enqueuePrintJob(1, true)}
+                  onPrintLabels={() => enqueuePrintJob(copies, false)}
+                  isPrinting={isPrinting}
+                />
+              ) : (
+                <div className="rounded-[12px] border border-slate-200 bg-white p-6 text-center shadow-xs">
+                  <h2 className="text-[15px] font-semibold text-slate-900">
+                    Live Label Preview
+                  </h2>
+                  <p className="mt-2 text-[13px] text-slate-500">
+                    Add or select a product on the left to preview and print its
+                    thermal label.
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         </main>
@@ -1032,7 +1074,7 @@ export function QuickPrintWorkspace() {
     </div>
 
     {/* Printable Thermal Label Sheet (mounted only during browser print) */}
-    {isPrinting && (
+    {isPrinting && selectedProduct && selectedBatch && (
       <div className="hidden print:grid print:grid-cols-2 print:gap-3 print:bg-white print:p-2">
         {Array.from({ length: printCopiesCount }, (_, idx) => (
           <div

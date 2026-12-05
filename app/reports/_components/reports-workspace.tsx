@@ -1,56 +1,38 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useSyncExternalStore } from "react";
 import { Menu, X, CheckCircle2 } from "lucide-react";
 import {
   NavSection,
   QuickPrintSidebar,
 } from "@/app/quick-print/_components/sidebar";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { downloadCsvSheet } from "@/lib/export-csv";
-
-const PRINTER_UTILIZATION = [
-  {
-    name: "Zebra ZD421 (ZPL)",
-    labels: "11,480 labels (62%)",
-    percent: 62,
-    barColor: "bg-[#0F294A]",
-  },
-  {
-    name: "TSC TE244 (TSPL)",
-    labels: "5,910 labels (32%)",
-    percent: 32,
-    barColor: "bg-slate-600",
-  },
-  {
-    name: "PDF Batch Exports",
-    labels: "1,030 labels (6%)",
-    percent: 6,
-    barColor: "bg-slate-400",
-  },
-];
-
-const MOST_USED_TEMPLATES = [
-  {
-    name: "FSSAI Food Pack — 75×50 mm",
-    meta: "v2.4 • Default",
-    count: "12,640",
-  },
-  {
-    name: "Bakery Pouch — 50×30 mm",
-    meta: "v1.8",
-    count: "4,820",
-  },
-  {
-    name: "Master Carton — 100×75 mm",
-    meta: "v1.2",
-    count: "960",
-  },
-];
+import { getQueueSnapshot, subscribeProducts } from "@/lib/product-store";
+import { INITIAL_QUEUE_JOBS } from "@/app/print-queue/_components/queue-data";
 
 export function ReportsWorkspace() {
   const [activeNav, setActiveNav] = useState<NavSection>("reports");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  const queueJobs = useSyncExternalStore(
+    subscribeProducts,
+    () => getQueueSnapshot(INITIAL_QUEUE_JOBS),
+    () => INITIAL_QUEUE_JOBS
+  );
+
+  const totalGenerated = queueJobs.reduce((s, j) => s + j.copies, 0);
+  const totalPrinted = queueJobs
+    .filter((j) => j.state === "Printed")
+    .reduce((s, j) => s + j.copies, 0);
+  const totalFailed = queueJobs
+    .filter((j) => j.state === "Failed")
+    .reduce((s, j) => s + j.copies, 0);
+  const confirmedPct =
+    totalGenerated > 0
+      ? `${((totalPrinted / totalGenerated) * 100).toFixed(1)}% confirmed`
+      : "0% confirmed";
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -122,6 +104,7 @@ export function ReportsWorkspace() {
           </div>
 
           <div className="flex items-center gap-3.5">
+            <ThemeToggle />
             <div className="hidden items-center gap-2 rounded-full border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-[12px] font-medium text-slate-700 sm:inline-flex">
               <span className="size-2 rounded-full bg-emerald-500" />
               <span>Zebra ZD421 ZPL • 300 DPI</span>
@@ -194,22 +177,10 @@ export function ReportsWorkspace() {
                     "labelcraft-30d-metering-report.csv",
                     ["Section", "Metric / Item", "Value", "Notes"],
                     [
-                      ["Summary", "Labels Generated", 19240, "PDF + ZPL + TSPL"],
-                      ["Summary", "Physically Printed", 18420, "95.7% confirmed"],
-                      ["Summary", "Reprints & Failures", 312, "1.6% waste rate"],
-                      ["Summary", "API Requests", 4180, "POS & ERP sync"],
-                      ...PRINTER_UTILIZATION.map((p) => [
-                        "Printer Utilization (30d)",
-                        p.name,
-                        p.labels,
-                        `${p.percent}%`,
-                      ]),
-                      ...MOST_USED_TEMPLATES.map((t) => [
-                        "Most-Used Templates",
-                        t.name,
-                        t.count,
-                        t.meta,
-                      ]),
+                      ["Summary", "Labels Generated", totalGenerated, "PDF + ZPL + TSPL"],
+                      ["Summary", "Physically Printed", totalPrinted, confirmedPct],
+                      ["Summary", "Reprints & Failures", totalFailed, "Failed jobs"],
+                      ["Summary", "Print Jobs", queueJobs.length, "Total queued/completed"],
                     ]
                   );
                   showToast("Downloaded labelcraft-30d-metering-report.csv");
@@ -240,7 +211,7 @@ export function ReportsWorkspace() {
                 Labels Generated
               </div>
               <div className="mt-2 text-[26px] leading-none font-bold tracking-tight text-slate-950">
-                19,240
+                {totalGenerated.toLocaleString()}
               </div>
               <div className="mt-2 font-mono text-[11px] text-slate-500">
                 PDF + ZPL + TSPL
@@ -252,10 +223,10 @@ export function ReportsWorkspace() {
                 Physically Printed
               </div>
               <div className="mt-2 text-[26px] leading-none font-bold tracking-tight text-emerald-600">
-                18,420
+                {totalPrinted.toLocaleString()}
               </div>
               <div className="mt-2 text-[11.5px] text-slate-500">
-                95.7% confirmed
+                {confirmedPct}
               </div>
             </div>
 
@@ -264,22 +235,22 @@ export function ReportsWorkspace() {
                 Reprints &amp; Failures
               </div>
               <div className="mt-2 text-[26px] leading-none font-bold tracking-tight text-amber-600">
-                312
+                {totalFailed.toLocaleString()}
               </div>
               <div className="mt-2 text-[11.5px] text-slate-500">
-                1.6% waste rate
+                Failed labels
               </div>
             </div>
 
             <div className="rounded-[12px] border border-slate-200 bg-white px-5 py-4 shadow-xs">
               <div className="text-[12.5px] font-medium text-slate-500">
-                API Requests
+                Print Jobs
               </div>
               <div className="mt-2 text-[26px] leading-none font-bold tracking-tight text-slate-950">
-                4,180
+                {queueJobs.length}
               </div>
               <div className="mt-2 text-[11.5px] text-slate-500">
-                POS &amp; ERP sync
+                Queued &amp; completed
               </div>
             </div>
           </section>
@@ -292,25 +263,10 @@ export function ReportsWorkspace() {
                 Printer Utilization (30d)
               </h2>
 
-              <div className="mt-5 space-y-5">
-                {PRINTER_UTILIZATION.map((item) => (
-                  <div key={item.name}>
-                    <div className="flex items-center justify-between text-[12.5px]">
-                      <span className="font-medium text-slate-800">
-                        {item.name}
-                      </span>
-                      <span className="font-mono text-[12px] text-slate-600">
-                        {item.labels}
-                      </span>
-                    </div>
-                    <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                      <div
-                        className={`h-full rounded-full ${item.barColor}`}
-                        style={{ width: `${item.percent}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
+              <div className="mt-4 rounded-[8px] border border-dashed border-slate-200 py-8 text-center text-[13px] text-slate-500">
+                {queueJobs.length === 0
+                  ? "No print activity recorded yet."
+                  : `${queueJobs.length} active or completed print jobs recorded.`}
               </div>
             </div>
 
@@ -320,25 +276,10 @@ export function ReportsWorkspace() {
                 Most-Used Label Templates
               </h2>
 
-              <div className="mt-3 divide-y divide-slate-100">
-                {MOST_USED_TEMPLATES.map((tpl) => (
-                  <div
-                    key={tpl.name}
-                    className="flex items-center justify-between py-3.5 first:pt-2 last:pb-1"
-                  >
-                    <div>
-                      <div className="text-[13.5px] font-semibold text-slate-900">
-                        {tpl.name}
-                      </div>
-                      <div className="mt-0.5 font-mono text-[11.5px] text-slate-500">
-                        {tpl.meta}
-                      </div>
-                    </div>
-                    <div className="font-mono text-[13.5px] font-bold text-slate-900">
-                      {tpl.count}
-                    </div>
-                  </div>
-                ))}
+              <div className="mt-4 rounded-[8px] border border-dashed border-slate-200 py-8 text-center text-[13px] text-slate-500">
+                {queueJobs.length === 0
+                  ? "Template usage will appear once labels are printed."
+                  : `${totalGenerated.toLocaleString()} labels queued across saved templates.`}
               </div>
             </div>
           </section>

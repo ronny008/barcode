@@ -7,6 +7,7 @@ import {
   NavSection,
   QuickPrintSidebar,
 } from "@/app/quick-print/_components/sidebar";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 interface TeamMember {
   id: string;
@@ -157,6 +158,7 @@ export function SettingsWorkspace() {
           </div>
 
           <div className="flex items-center gap-3.5">
+            <ThemeToggle />
             <div className="hidden items-center gap-2 rounded-full border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-[12px] font-medium text-slate-700 sm:inline-flex">
               <span className="size-2 rounded-full bg-emerald-500" />
               <span>Zebra ZD421 ZPL • 300 DPI</span>

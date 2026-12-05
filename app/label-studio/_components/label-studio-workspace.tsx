@@ -1,6 +1,11 @@
 "use client";
 
-import React, { useMemo, useState, useSyncExternalStore } from "react";
+import React, {
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   Undo2,
   Redo2,
@@ -25,11 +30,14 @@ import {
   ChevronDown,
   Menu,
   X,
+  Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { NavSection, QuickPrintSidebar } from "@/app/quick-print/_components/sidebar";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Ean13Barcode } from "@/app/quick-print/_components/ean13-barcode";
 import {
+  getSavedTemplatesSnapshot,
   getStudioLayersSnapshot,
   SavedTemplateRecord,
   saveStudioLayers,
@@ -101,11 +109,46 @@ export function LabelStudioWorkspace() {
   const [unit, setUnit] = useState<Unit>("mm");
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [zoom, setZoom] = useState(150);
-  const [previewSample, setPreviewSample] = useState(false);
+  const [previewSample, setPreviewSample] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
+  const [editingBatchInline, setEditingBatchInline] = useState(false);
+  const [batchFields, setBatchFields] = useState({
+    batchNo: STUDIO_SAMPLE_DATA.batchNumber,
+    mfgDate: STUDIO_SAMPLE_DATA.manufacturingDate,
+    useBy: STUDIO_SAMPLE_DATA.expiryDate,
+  });
+  const [editingNutritionInline, setEditingNutritionInline] = useState(false);
+  const [nutritionData, setNutritionData] = useState(
+    STUDIO_SAMPLE_DATA.nutrition
+  );
+  const [dragPreview, setDragPreview] = useState<{
+    id: string;
+    x: string;
+    y: string;
+  } | null>(null);
+  const dragRef = useRef<{
+    id: string;
+    startClientX: number;
+    startClientY: number;
+    startXmm: number;
+    startYmm: number;
+    moved: boolean;
+  } | null>(null);
+  const [resizePreview, setResizePreview] = useState<{
+    id: string;
+    width: string;
+  } | null>(null);
+  const resizeRef = useRef<{
+    id: string;
+    startClientX: number;
+    startWidthMm: number;
+    dir: -1 | 1;
+    moved: boolean;
+  } | null>(null);
 
   // Save Template modal
   const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [activeTemplateId, setActiveTemplateId] = useState("fssai-75x50");
   const [templateName, setTemplateName] = useState(
     "FSSAI Food Pack — 75×50 mm (Die-Cut)"
   );
@@ -117,7 +160,14 @@ export function LabelStudioWorkspace() {
       LABEL_TEMPLATES.map((t, idx) => ({
         id: t.id,
         name: t.name,
-        version: idx === 0 ? "v2.4" : "v1.0",
+        version:
+          idx === 0
+            ? "v2.4"
+            : idx === 1
+              ? "v1.8"
+              : idx === 2
+                ? "v1.2"
+                : "v1.0",
         dimensions: t.dimensions,
         mediaType: t.mediaType,
         layers: INITIAL_STUDIO_LAYERS,
@@ -126,10 +176,35 @@ export function LabelStudioWorkspace() {
     []
   );
 
-  const selectedLayer = useMemo(
-    () => layers.find((l) => l.id === selectedLayerId) ?? layers[2] ?? layers[0],
-    [layers, selectedLayerId]
+  const savedTemplates = useSyncExternalStore(
+    subscribeProducts,
+    () => getSavedTemplatesSnapshot(defaultTemplates),
+    () => defaultTemplates
   );
+
+  const handleSelectTemplate = (id: string) => {
+    const found = savedTemplates.find((t) => t.id === id);
+    if (!found) return;
+    setActiveTemplateId(found.id);
+    setTemplateName(found.name);
+    setTemplateVersion(found.version);
+    setDraftLayers(found.layers);
+    setHistory([]);
+    setRedoStack([]);
+    showToast(`Loaded "${found.name}" (${found.version})`);
+  };
+
+  const selectedLayer = useMemo(() => {
+    const base =
+      layers.find((l) => l.id === selectedLayerId) ?? layers[2] ?? layers[0];
+    if (dragPreview && dragPreview.id === base.id) {
+      return { ...base, x: dragPreview.x, y: dragPreview.y };
+    }
+    if (resizePreview && resizePreview.id === base.id) {
+      return { ...base, width: resizePreview.width };
+    }
+    return base;
+  }, [layers, selectedLayerId, dragPreview, resizePreview]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -180,7 +255,7 @@ export function LabelStudioWorkspace() {
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, "-")
           .slice(0, 24)}-${cleanVersion}`
-      : "fssai-75x50";
+      : activeTemplateId;
 
     saveStudioLayers(layers);
     saveTemplateRecord(
@@ -195,6 +270,7 @@ export function LabelStudioWorkspace() {
       },
       defaultTemplates
     );
+    setActiveTemplateId(id);
     setDraftLayers(null);
     setSaveModalOpen(false);
     setSaveAsNew(false);
@@ -303,10 +379,262 @@ export function LabelStudioWorkspace() {
     );
   };
 
+  const deleteLayer = (id: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const target = layers.find((l) => l.id === id);
+    if (!target) return;
+    if (layers.length <= 1) {
+      showToast("At least 1 layer is required");
+      return;
+    }
+    if (target.locked) {
+      showToast(`Unlock "${target.name}" before deleting`);
+      return;
+    }
+    const next = layers.filter((l) => l.id !== id);
+    commitLayerChange(next);
+    if (selectedLayerId === id && next[0]) {
+      setSelectedLayerId(next[0].id);
+    }
+    showToast(`Deleted "${target.name}"`);
+  };
+
+  const stripBraces = (text: string) =>
+    text.replace(/\{\{|\}\}/g, "").trim();
+
+  const hasLayer = (id: string) => layers.some((l) => l.id === id);
+
   const isVisible = (id: string) =>
     layers.find((l) => l.id === id)?.visible ?? true;
 
   const isSelected = (id: string) => selectedLayer.id === id;
+
+  const getLayerObj = (id: string) => {
+    const base =
+      layers.find((l) => l.id === id) ??
+      INITIAL_STUDIO_LAYERS.find((l) => l.id === id);
+    if (!base) return undefined;
+    if (dragPreview && dragPreview.id === id) {
+      return { ...base, x: dragPreview.x, y: dragPreview.y };
+    }
+    if (resizePreview && resizePreview.id === id) {
+      return { ...base, width: resizePreview.width };
+    }
+    return base;
+  };
+
+  const handleResizePointerDown = (
+    id: string,
+    dir: -1 | 1,
+    e: React.PointerEvent<HTMLSpanElement>
+  ) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    const layer = layers.find((l) => l.id === id);
+    if (!layer || layer.locked) return;
+
+    e.currentTarget.setPointerCapture(e.pointerId);
+    resizeRef.current = {
+      id,
+      startClientX: e.clientX,
+      startWidthMm: parseFloat(layer.width) || 26.5,
+      dir,
+      moved: false,
+    };
+  };
+
+  const handleResizePointerMove = (e: React.PointerEvent<HTMLSpanElement>) => {
+    const resize = resizeRef.current;
+    if (!resize) return;
+    e.stopPropagation();
+    const scale = (zoom / 150) * (410 / 75);
+    const dxPx = (e.clientX - resize.startClientX) * resize.dir;
+    if (!resize.moved && Math.abs(dxPx) > 2) {
+      resize.moved = true;
+    }
+    if (!resize.moved) return;
+
+    const rawW = Math.max(8, Math.min(72, resize.startWidthMm + dxPx / scale));
+    const step = snapEnabled ? 0.5 : 0.1;
+    const snappedW = Math.round(rawW / step) * step;
+
+    setResizePreview({
+      id: resize.id,
+      width: snappedW.toFixed(1),
+    });
+  };
+
+  const handleResizePointerUp = (e: React.PointerEvent<HTMLSpanElement>) => {
+    const resize = resizeRef.current;
+    if (!resize) return;
+    e.stopPropagation();
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    if (resize.moved && resizePreview && resizePreview.id === resize.id) {
+      commitLayerChange(
+        layers.map((l) =>
+          l.id === resize.id ? { ...l, width: resizePreview.width } : l
+        )
+      );
+    }
+    resizeRef.current = null;
+    setResizePreview(null);
+  };
+
+  const renderResizeHandles = (id: string) => {
+    if (!isSelected(id)) return null;
+    return (
+      <>
+        <span
+          onPointerDown={(e) => handleResizePointerDown(id, -1, e)}
+          onPointerMove={handleResizePointerMove}
+          onPointerUp={handleResizePointerUp}
+          className="absolute -top-1 -left-1 z-10 size-2.5 cursor-nwse-resize border border-[#2563EB] bg-white"
+          title="Drag to resize"
+        />
+        <span
+          onPointerDown={(e) => handleResizePointerDown(id, 1, e)}
+          onPointerMove={handleResizePointerMove}
+          onPointerUp={handleResizePointerUp}
+          className="absolute -top-1 -right-1 z-10 size-2.5 cursor-nesw-resize border border-[#2563EB] bg-white"
+          title="Drag to resize"
+        />
+        <span
+          onPointerDown={(e) => handleResizePointerDown(id, -1, e)}
+          onPointerMove={handleResizePointerMove}
+          onPointerUp={handleResizePointerUp}
+          className="absolute -bottom-1 -left-1 z-10 size-2.5 cursor-nesw-resize border border-[#2563EB] bg-white"
+          title="Drag to resize"
+        />
+        <span
+          onPointerDown={(e) => handleResizePointerDown(id, 1, e)}
+          onPointerMove={handleResizePointerMove}
+          onPointerUp={handleResizePointerUp}
+          className="absolute -right-1 -bottom-1 z-10 size-2.5 cursor-nwse-resize border border-[#2563EB] bg-white"
+          title="Drag to resize"
+        />
+      </>
+    );
+  };
+
+  const handleLayerPointerDown = (
+    id: string,
+    e: React.PointerEvent<HTMLElement>
+  ) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    setSelectedLayerId(id);
+    const layer = layers.find((l) => l.id === id);
+    if (!layer || layer.locked) return;
+
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      id,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startXmm: parseFloat(layer.x) || 0,
+      startYmm: parseFloat(layer.y) || 0,
+      moved: false,
+    };
+  };
+
+  const handleLayerPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const scale = (zoom / 150) * (410 / 75);
+    const dxPx = e.clientX - drag.startClientX;
+    const dyPx = e.clientY - drag.startClientY;
+    if (!drag.moved && Math.hypot(dxPx, dyPx) > 2) {
+      drag.moved = true;
+    }
+    if (!drag.moved) return;
+
+    const rawX = drag.startXmm + dxPx / scale;
+    const rawY = drag.startYmm + dyPx / scale;
+    const step = snapEnabled ? 0.5 : 0.1;
+    const snappedX = Math.round(rawX / step) * step;
+    const snappedY = Math.round(rawY / step) * step;
+
+    setDragPreview({
+      id: drag.id,
+      x: snappedX.toFixed(1),
+      y: snappedY.toFixed(1),
+    });
+  };
+
+  const handleLayerPointerUp = (e: React.PointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    if (drag.moved && dragPreview && dragPreview.id === drag.id) {
+      commitLayerChange(
+        layers.map((l) =>
+          l.id === drag.id ? { ...l, x: dragPreview.x, y: dragPreview.y } : l
+        )
+      );
+    }
+    dragRef.current = null;
+    setDragPreview(null);
+  };
+
+  const getLayerStyle = (id: string): React.CSSProperties => {
+    const layer = getLayerObj(id);
+    if (!layer) return {};
+    const def = INITIAL_STUDIO_LAYERS.find((l) => l.id === id);
+    const PX_PER_MM = 410 / 75;
+    const defX = def ? parseFloat(def.x) : 4.0;
+    const defY = def ? parseFloat(def.y) : 22.0;
+    const defW = def ? parseFloat(def.width) : 30.0;
+    const curX = parseFloat(layer.x);
+    const curY = parseFloat(layer.y);
+    const curW = parseFloat(layer.width);
+    const rot = parseFloat(layer.rotation) || 0;
+
+    const dx = Number.isFinite(curX) ? (curX - defX) * PX_PER_MM : 0;
+    const dy = Number.isFinite(curY) ? (curY - defY) * PX_PER_MM : 0;
+    const hasCustomWidth =
+      Number.isFinite(curW) && Math.abs(curW - defW) > 0.05;
+
+    const weightMap: Record<string, number> = {
+      Regular: 400,
+      Medium: 500,
+      Semibold: 600,
+      Bold: 700,
+    };
+
+    const parsedPt = parseFloat(layer.fontSize);
+    const hasCustomFontSize =
+      def &&
+      Number.isFinite(parsedPt) &&
+      Math.abs(parsedPt - parseFloat(def.fontSize)) > 0.05;
+
+    const style: React.CSSProperties = {
+      transform:
+        dx !== 0 || dy !== 0 || rot !== 0
+          ? `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) rotate(${rot}deg)`
+          : undefined,
+      fontWeight: weightMap[layer.fontWeight] ?? undefined,
+      fontFamily:
+        layer.fontFamily === "Geist Mono"
+          ? "var(--font-geist-mono), monospace"
+          : layer.fontFamily === "Inter"
+            ? "var(--font-sans), sans-serif"
+            : undefined,
+      fontSize: hasCustomFontSize
+        ? `${(parsedPt * 1.15).toFixed(1)}px`
+        : undefined,
+      textAlign: layer.align,
+    };
+
+    if (hasCustomWidth || id === "ean13-barcode") {
+      style.width = `${((Number.isFinite(curW) ? curW : defW) * PX_PER_MM).toFixed(1)}px`;
+    }
+
+    return style;
+  };
 
   const selectionRing =
     "ring-2 ring-[#2563EB] bg-blue-50/35 relative";
@@ -363,17 +691,30 @@ export function LabelStudioWorkspace() {
             >
               <Menu className="size-4" />
             </button>
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <h1 className="text-[18px] font-bold tracking-tight text-slate-950">
                 Label Studio
               </h1>
-              <span className="text-[13px] text-slate-500">
-                FSSAI Food Pack — 75×50 mm (v2.4)
-              </span>
+              <div className="relative">
+                <select
+                  value={activeTemplateId}
+                  onChange={(e) => handleSelectTemplate(e.target.value)}
+                  aria-label="Select saved template"
+                  className="h-7.5 appearance-none rounded-[7px] border border-slate-200 bg-slate-50/80 pr-7 pl-2.5 text-[12.5px] font-medium text-slate-600 transition-colors hover:bg-slate-100 focus:border-blue-500 focus:outline-none"
+                >
+                  {savedTemplates.map((tpl) => (
+                    <option key={tpl.id} value={tpl.id}>
+                      {tpl.name} ({tpl.version})
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-slate-400" />
+              </div>
             </div>
           </div>
 
           <div className="flex items-center gap-3.5">
+            <ThemeToggle />
             <div className="hidden items-center gap-2 rounded-full border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-[12px] font-medium text-slate-700 sm:inline-flex">
               <span className="size-2 rounded-full bg-emerald-500" />
               <span>Zebra ZD421 ZPL • 300 DPI</span>
@@ -624,6 +965,15 @@ export function LabelStudioWorkspace() {
                               <EyeOff className="size-3.5 text-slate-300" />
                             )}
                           </button>
+                          <button
+                            type="button"
+                            onClick={(e) => deleteLayer(layer.id, e)}
+                            className="rounded p-0.5 text-slate-300 hover:text-rose-600"
+                            aria-label={`Delete ${layer.name}`}
+                            title="Delete layer"
+                          >
+                            <Trash2 className="size-3" />
+                          </button>
                         </div>
                       </div>
                     );
@@ -676,7 +1026,7 @@ export function LabelStudioWorkspace() {
 
                 {/* Label Canvas (75x50mm aspect ratio) */}
                 <div
-                  className="relative w-[410px] rounded-[6px] border border-slate-300 bg-white p-4 shadow-md"
+                  className="label-paper relative w-[410px] rounded-[6px] border border-slate-300 bg-white p-4 shadow-md"
                   style={{
                     backgroundImage: snapEnabled
                       ? "linear-gradient(to right, rgba(226, 232, 240, 0.45) 1px, transparent 1px), linear-gradient(to bottom, rgba(226, 232, 240, 0.45) 1px, transparent 1px)"
@@ -685,41 +1035,65 @@ export function LabelStudioWorkspace() {
                   }}
                 >
                   {/* Row 1: Organization + Product Title + Veg Mark */}
-                  <div className="flex items-start justify-between gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedLayerId("product-title")}
-                      className={cn(
-                        "rounded-[3px] px-1 py-0.5 text-left transition-all",
-                        !isVisible("product-title") && "opacity-25",
-                        isSelected("product-title") && selectionRing
+                  {(hasLayer("product-title") || hasLayer("fssai-veg-mark")) && (
+                    <div className="flex items-start justify-between gap-3">
+                      {hasLayer("product-title") ? (
+                        <button
+                          type="button"
+                          onPointerDown={(e) =>
+                            handleLayerPointerDown("product-title", e)
+                          }
+                          onPointerMove={handleLayerPointerMove}
+                          onPointerUp={handleLayerPointerUp}
+                          style={getLayerStyle("product-title")}
+                          className={cn(
+                            "cursor-grab rounded-[3px] px-1 py-0.5 text-left transition-colors select-none active:cursor-grabbing",
+                            !isVisible("product-title") && "opacity-25",
+                            isSelected("product-title") && selectionRing
+                          )}
+                        >
+                          {renderResizeHandles("product-title")}
+                          <div className="font-mono text-[9.5px] font-medium tracking-wider text-slate-500">
+                            {STUDIO_SAMPLE_DATA.organizationName}
+                          </div>
+                          <div className="mt-0.5 text-[15px] leading-tight text-slate-950">
+                            {(() => {
+                              const raw =
+                                getLayerObj("product-title")?.sourceVariable ||
+                                "";
+                              const clean = stripBraces(raw);
+                              if (!clean || clean === "product.name") {
+                                return STUDIO_SAMPLE_DATA.productName;
+                              }
+                              return clean;
+                            })()}
+                          </div>
+                        </button>
+                      ) : (
+                        <div />
                       )}
-                    >
-                      <div className="font-mono text-[9.5px] font-medium tracking-wider text-slate-500">
-                        {previewSample
-                          ? STUDIO_SAMPLE_DATA.organizationName
-                          : "{{ORGANIZATION.NAME}}"}
-                      </div>
-                      <div className="mt-0.5 text-[15px] leading-tight font-bold text-slate-950">
-                        {previewSample
-                          ? STUDIO_SAMPLE_DATA.productName
-                          : "{{product.name}}"}
-                      </div>
-                    </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setSelectedLayerId("fssai-veg-mark")}
-                      className={cn(
-                        "mt-0.5 flex size-4.5 shrink-0 items-center justify-center rounded-[2px] border-[1.5px] border-emerald-700 bg-white",
-                        !isVisible("fssai-veg-mark") && "opacity-25",
-                        isSelected("fssai-veg-mark") && selectionRing
+                      {hasLayer("fssai-veg-mark") && (
+                        <button
+                          type="button"
+                          onPointerDown={(e) =>
+                            handleLayerPointerDown("fssai-veg-mark", e)
+                          }
+                          onPointerMove={handleLayerPointerMove}
+                          onPointerUp={handleLayerPointerUp}
+                          style={getLayerStyle("fssai-veg-mark")}
+                          className={cn(
+                            "mt-0.5 flex size-4.5 shrink-0 cursor-grab items-center justify-center rounded-[2px] border-[1.5px] border-emerald-700 bg-white select-none active:cursor-grabbing",
+                            !isVisible("fssai-veg-mark") && "opacity-25",
+                            isSelected("fssai-veg-mark") && selectionRing
+                          )}
+                          title="FSSAI Veg Mark"
+                        >
+                          <span className="size-2 rounded-full bg-emerald-700" />
+                        </button>
                       )}
-                      title="FSSAI Veg Mark"
-                    >
-                      <span className="size-2 rounded-full bg-emerald-700" />
-                    </button>
-                  </div>
+                    </div>
+                  )}
 
                   {/* Row 2: Net Wt + MRP Price */}
                   <div className="mt-3.5 flex items-center justify-between gap-2">
@@ -732,99 +1106,207 @@ export function LabelStudioWorkspace() {
                       </span>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setSelectedLayerId("mrp-price")}
-                      className={cn(
-                        "rounded-[3px] px-2 py-1 transition-all",
-                        selectedLayer.align === "left" && "text-left",
-                        selectedLayer.align === "center" && "text-center",
-                        selectedLayer.align === "right" && "text-right",
-                        !isVisible("mrp-price") && "opacity-25",
-                        isSelected("mrp-price") && selectionRing
-                      )}
-                    >
-                      {isSelected("mrp-price") && (
-                        <>
-                          <span className="absolute -top-1 -left-1 size-2 border border-[#2563EB] bg-white" />
-                          <span className="absolute -top-1 -right-1 size-2 border border-[#2563EB] bg-white" />
-                          <span className="absolute -bottom-1 -left-1 size-2 border border-[#2563EB] bg-white" />
-                          <span className="absolute -right-1 -bottom-1 size-2 border border-[#2563EB] bg-white" />
-                        </>
-                      )}
-                      <div className="text-[13px] font-bold text-slate-950">
-                        MRP ₹
-                        {previewSample
-                          ? STUDIO_SAMPLE_DATA.mrp
-                          : "{{product.mrp}}"}
-                      </div>
-                      <div className="text-[9px] text-slate-500">
-                        (Incl. of all taxes)
-                      </div>
-                    </button>
+                    {hasLayer("mrp-price") && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) =>
+                          handleLayerPointerDown("mrp-price", e)
+                        }
+                        onPointerMove={handleLayerPointerMove}
+                        onPointerUp={handleLayerPointerUp}
+                        style={getLayerStyle("mrp-price")}
+                        className={cn(
+                          "cursor-grab rounded-[3px] px-2 py-1 transition-colors select-none active:cursor-grabbing",
+                          !isVisible("mrp-price") && "opacity-25",
+                          isSelected("mrp-price") && selectionRing
+                        )}
+                      >
+                        {renderResizeHandles("mrp-price")}
+                        <div className="text-[13px] text-slate-950">
+                          {getLayerObj("mrp-price")?.format === "Plain Text"
+                            ? ""
+                            : "MRP ₹"}
+                          {(() => {
+                            const raw =
+                              getLayerObj("mrp-price")?.sourceVariable || "";
+                            const clean = stripBraces(raw);
+                            if (!clean || clean === "product.mrp") {
+                              return STUDIO_SAMPLE_DATA.mrp;
+                            }
+                            return clean;
+                          })()}
+                        </div>
+                        <div className="text-[9px] font-normal text-slate-500">
+                          (Incl. of all taxes)
+                        </div>
+                      </button>
+                    )}
                   </div>
 
                   {/* Row 3: Batch & Dates */}
-                  <button
-                    type="button"
-                    onClick={() => setSelectedLayerId("batch-dates")}
-                    className={cn(
-                      "mt-3 grid w-full grid-cols-3 gap-2 rounded-[5px] border border-slate-200/80 bg-slate-100/85 px-2.5 py-2 text-left transition-all",
-                      !isVisible("batch-dates") && "opacity-25",
-                      isSelected("batch-dates") && selectionRing
-                    )}
-                  >
-                    <div>
-                      <div className="text-[9px] font-semibold text-slate-600">
-                        Batch No.
+                  {hasLayer("batch-dates") && (
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedLayerId("batch-dates");
+                        setEditingBatchInline(true);
+                      }}
+                      onPointerDown={(e) => {
+                        if (editingBatchInline) return;
+                        handleLayerPointerDown("batch-dates", e);
+                      }}
+                      onPointerMove={handleLayerPointerMove}
+                      onPointerUp={handleLayerPointerUp}
+                      style={getLayerStyle("batch-dates")}
+                      title="Double-click to type Batch, Mfg. Date & Use By"
+                      className={cn(
+                        "mt-3 grid w-full grid-cols-3 gap-2 rounded-[5px] border border-slate-200/80 bg-slate-100/85 px-2.5 py-2 text-left transition-colors select-none",
+                        editingBatchInline
+                          ? "cursor-text"
+                          : "cursor-grab active:cursor-grabbing",
+                        !isVisible("batch-dates") && "opacity-25",
+                        isSelected("batch-dates") && selectionRing
+                      )}
+                    >
+                      {renderResizeHandles("batch-dates")}
+                      <div className="min-w-0">
+                        <div className="text-[9px] font-semibold text-slate-600">
+                          Batch No.
+                        </div>
+                        {editingBatchInline ? (
+                          <input
+                            type="text"
+                            autoFocus
+                            value={batchFields.batchNo}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onChange={(e) =>
+                              setBatchFields((prev) => ({
+                                ...prev,
+                                batchNo: e.target.value,
+                              }))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === "Escape") {
+                                setEditingBatchInline(false);
+                              }
+                            }}
+                            className="mt-0.5 w-full rounded border border-blue-400 bg-white px-1 py-0.5 font-mono text-[8.5px] text-slate-900 focus:outline-none"
+                          />
+                        ) : (
+                          <div className="mt-0.5 text-[0.95em] leading-snug break-all text-slate-800">
+                            {stripBraces(batchFields.batchNo) ||
+                              STUDIO_SAMPLE_DATA.batchNumber}
+                          </div>
+                        )}
                       </div>
-                      <div className="mt-0.5 font-mono text-[9.5px] leading-tight text-slate-800">
-                        {previewSample
-                          ? STUDIO_SAMPLE_DATA.batchNumber
-                          : "{{batch.batchNumber}}"}
+                      <div className="min-w-0">
+                        <div className="text-[9px] font-semibold text-slate-600">
+                          Mfg. Date
+                        </div>
+                        {editingBatchInline ? (
+                          <input
+                            type="text"
+                            value={batchFields.mfgDate}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onChange={(e) =>
+                              setBatchFields((prev) => ({
+                                ...prev,
+                                mfgDate: e.target.value,
+                              }))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === "Escape") {
+                                setEditingBatchInline(false);
+                              }
+                            }}
+                            className="mt-0.5 w-full rounded border border-blue-400 bg-white px-1 py-0.5 font-mono text-[8.5px] text-slate-900 focus:outline-none"
+                          />
+                        ) : (
+                          <div className="mt-0.5 text-[0.95em] leading-snug break-all text-slate-800">
+                            {stripBraces(batchFields.mfgDate) ||
+                              STUDIO_SAMPLE_DATA.manufacturingDate}
+                          </div>
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center justify-between text-[9px] font-semibold text-slate-600">
+                          <span>Use By</span>
+                          {editingBatchInline && (
+                            <button
+                              type="button"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditingBatchInline(false);
+                              }}
+                              className="text-[8px] font-semibold text-blue-600 hover:underline"
+                            >
+                              Done
+                            </button>
+                          )}
+                        </div>
+                        {editingBatchInline ? (
+                          <input
+                            type="text"
+                            value={batchFields.useBy}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onChange={(e) =>
+                              setBatchFields((prev) => ({
+                                ...prev,
+                                useBy: e.target.value,
+                              }))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === "Escape") {
+                                setEditingBatchInline(false);
+                              }
+                            }}
+                            className="mt-0.5 w-full rounded border border-blue-400 bg-white px-1 py-0.5 font-mono text-[8.5px] text-slate-900 focus:outline-none"
+                          />
+                        ) : (
+                          <div className="mt-0.5 text-[0.95em] leading-snug break-all text-slate-800">
+                            {stripBraces(batchFields.useBy) ||
+                              STUDIO_SAMPLE_DATA.expiryDate}
+                          </div>
+                        )}
                       </div>
                     </div>
-                    <div>
-                      <div className="text-[9px] font-semibold text-slate-600">
-                        Mfg. Date
-                      </div>
-                      <div className="mt-0.5 font-mono text-[9.5px] leading-tight text-slate-800">
-                        {previewSample
-                          ? STUDIO_SAMPLE_DATA.manufacturingDate
-                          : "{{batch.manufacturingDate}}"}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[9px] font-semibold text-slate-600">
-                        Use By
-                      </div>
-                      <div className="mt-0.5 font-mono text-[9.5px] leading-tight text-slate-800">
-                        {previewSample
-                          ? STUDIO_SAMPLE_DATA.expiryDate
-                          : "{{batch.expiryDate}}"}
-                      </div>
-                    </div>
-                  </button>
+                  )}
 
                   {/* Row 4: Ingredients */}
-                  <button
-                    type="button"
-                    onClick={() => setSelectedLayerId("ingredients")}
-                    className={cn(
-                      "mt-3 block w-full rounded-[3px] px-1 py-0.5 text-left text-[10px] text-slate-700 transition-all",
-                      !isVisible("ingredients") && "opacity-25",
-                      isSelected("ingredients") && selectionRing
-                    )}
-                  >
-                    <span className="font-semibold text-slate-800">
-                      Ingredients:
-                    </span>{" "}
-                    <span className="font-mono text-[9.5px]">
-                      {previewSample
-                        ? STUDIO_SAMPLE_DATA.ingredients
-                        : "{{product.ingredients}}"}
-                    </span>
-                  </button>
+                  {hasLayer("ingredients") && (
+                    <button
+                      type="button"
+                      onPointerDown={(e) =>
+                        handleLayerPointerDown("ingredients", e)
+                      }
+                      onPointerMove={handleLayerPointerMove}
+                      onPointerUp={handleLayerPointerUp}
+                      style={getLayerStyle("ingredients")}
+                      className={cn(
+                        "mt-3 block w-full cursor-grab rounded-[3px] px-1 py-0.5 text-left text-[10px] text-slate-700 transition-colors select-none active:cursor-grabbing",
+                        !isVisible("ingredients") && "opacity-25",
+                        isSelected("ingredients") && selectionRing
+                      )}
+                    >
+                      <span className="font-semibold text-slate-800">
+                        Ingredients:
+                      </span>{" "}
+                      <span className="font-mono text-[9.5px]">
+                        {(() => {
+                          const raw =
+                            getLayerObj("ingredients")?.sourceVariable || "";
+                          const clean = stripBraces(raw);
+                          if (!clean || clean === "product.ingredients") {
+                            return STUDIO_SAMPLE_DATA.ingredients;
+                          }
+                          return clean;
+                        })()}
+                      </span>
+                    </button>
+                  )}
 
                   {/* Dynamic Added Layers (Shapes, Serial No., Nutrition Facts, etc.) */}
                   {layers
@@ -845,9 +1327,14 @@ export function LabelStudioWorkspace() {
                           <button
                             key={layer.id}
                             type="button"
-                            onClick={() => setSelectedLayerId(layer.id)}
+                            onPointerDown={(e) =>
+                              handleLayerPointerDown(layer.id, e)
+                            }
+                            onPointerMove={handleLayerPointerMove}
+                            onPointerUp={handleLayerPointerUp}
+                            style={getLayerStyle(layer.id)}
                             className={cn(
-                              "mt-2 block h-3.5 w-full rounded-[4px] border border-slate-400 bg-slate-100/75 transition-all",
+                              "mt-2 block h-3.5 w-full cursor-grab rounded-[4px] border border-slate-400 bg-slate-100/75 transition-colors select-none active:cursor-grabbing",
                               !layer.visible && "opacity-25",
                               isSelected(layer.id) && selectionRing
                             )}
@@ -861,9 +1348,14 @@ export function LabelStudioWorkspace() {
                           <button
                             key={layer.id}
                             type="button"
-                            onClick={() => setSelectedLayerId(layer.id)}
+                            onPointerDown={(e) =>
+                              handleLayerPointerDown(layer.id, e)
+                            }
+                            onPointerMove={handleLayerPointerMove}
+                            onPointerUp={handleLayerPointerUp}
+                            style={getLayerStyle(layer.id)}
                             className={cn(
-                              "mt-2.5 block w-full rounded-[3px] px-1 py-0.5 text-left font-mono text-[10px] text-slate-800 transition-all",
+                              "mt-2.5 block w-full cursor-grab rounded-[3px] px-1 py-0.5 text-left font-mono text-[10px] text-slate-800 transition-colors select-none active:cursor-grabbing",
                               !layer.visible && "opacity-25",
                               isSelected(layer.id) && selectionRing
                             )}
@@ -876,28 +1368,125 @@ export function LabelStudioWorkspace() {
                       }
 
                       if (layer.kind === "nutrition") {
-                        const n = STUDIO_SAMPLE_DATA.nutrition;
+                        const n = nutritionData;
+                        const nutritionRows: {
+                          label: string;
+                          valKey: keyof typeof nutritionData;
+                          rdaKey?: keyof typeof nutritionData;
+                          bold?: boolean;
+                          indent?: boolean;
+                        }[] = [
+                          {
+                            label: "Energy",
+                            valKey: "energy",
+                            rdaKey: "energyRda",
+                            bold: true,
+                          },
+                          {
+                            label: "Protein",
+                            valKey: "protein",
+                            bold: true,
+                          },
+                          {
+                            label: "Carbohydrate",
+                            valKey: "carbs",
+                            bold: true,
+                          },
+                          {
+                            label: "Total Sugars",
+                            valKey: "totalSugars",
+                            indent: true,
+                          },
+                          {
+                            label: "Added Sugars",
+                            valKey: "addedSugars",
+                            rdaKey: "addedSugarsRda",
+                            indent: true,
+                          },
+                          {
+                            label: "Total Fat",
+                            valKey: "totalFat",
+                            rdaKey: "totalFatRda",
+                            bold: true,
+                          },
+                          {
+                            label: "Saturated Fat",
+                            valKey: "satFat",
+                            rdaKey: "satFatRda",
+                            indent: true,
+                          },
+                          {
+                            label: "Sodium",
+                            valKey: "sodium",
+                            rdaKey: "sodiumRda",
+                            bold: true,
+                          },
+                        ];
+
                         return (
-                          <button
+                          <div
                             key={layer.id}
-                            type="button"
-                            onClick={() => setSelectedLayerId(layer.id)}
+                            role="button"
+                            tabIndex={0}
+                            onDoubleClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedLayerId(layer.id);
+                              setEditingNutritionInline(true);
+                            }}
+                            onPointerDown={(e) => {
+                              if (editingNutritionInline) return;
+                              handleLayerPointerDown(layer.id, e);
+                            }}
+                            onPointerMove={handleLayerPointerMove}
+                            onPointerUp={handleLayerPointerUp}
+                            style={getLayerStyle(layer.id)}
+                            title="Double-click to edit Nutrition Facts"
                             className={cn(
-                              "mt-2.5 block w-full rounded-[4px] border border-slate-300 bg-white p-2 text-left transition-all",
+                              "mt-2.5 block w-full rounded-[4px] border border-slate-300 bg-white p-2 text-left transition-colors select-none",
+                              editingNutritionInline
+                                ? "cursor-text"
+                                : "cursor-grab active:cursor-grabbing",
                               !layer.visible && "opacity-25",
                               isSelected(layer.id) && selectionRing
                             )}
                           >
-                            <div className="flex items-center justify-between border-b border-slate-300 pb-1">
+                            {renderResizeHandles(layer.id)}
+                            <div className="flex items-center justify-between gap-2 border-b border-slate-300 pb-1">
                               <span className="text-[9px] font-bold tracking-wide text-slate-900 uppercase">
                                 NUTRITIONAL INFORMATION
                               </span>
-                              <span className="font-mono text-[8px] text-slate-600">
-                                Serving:{" "}
-                                {previewSample
-                                  ? n.servingSize
-                                  : "{{nutrition.servingSize}}"}
-                              </span>
+                              <div className="flex items-center gap-1.5 font-mono text-[8px] text-slate-600">
+                                <span>Serving:</span>
+                                {editingNutritionInline ? (
+                                  <>
+                                    <input
+                                      type="text"
+                                      value={n.servingSize}
+                                      onPointerDown={(e) => e.stopPropagation()}
+                                      onChange={(e) =>
+                                        setNutritionData((prev) => ({
+                                          ...prev,
+                                          servingSize: e.target.value,
+                                        }))
+                                      }
+                                      className="w-12 rounded border border-blue-400 bg-white px-1 py-0.5 text-[8px] text-slate-900 focus:outline-none"
+                                    />
+                                    <button
+                                      type="button"
+                                      onPointerDown={(e) => e.stopPropagation()}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setEditingNutritionInline(false);
+                                      }}
+                                      className="font-sans text-[8px] font-semibold text-blue-600 hover:underline"
+                                    >
+                                      Done
+                                    </button>
+                                  </>
+                                ) : (
+                                  <span>{n.servingSize}</span>
+                                )}
+                              </div>
                             </div>
                             <table className="mt-1 w-full border-collapse text-[8px]">
                               <thead>
@@ -914,76 +1503,7 @@ export function LabelStudioWorkspace() {
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100 text-slate-800">
-                                {[
-                                  {
-                                    label: "Energy",
-                                    val: previewSample
-                                      ? n.energy
-                                      : "{{nutrition.energy}}",
-                                    rda: previewSample ? n.energyRda : "{{rda}}",
-                                    bold: true,
-                                  },
-                                  {
-                                    label: "Protein",
-                                    val: previewSample
-                                      ? n.protein
-                                      : "{{nutrition.protein}}",
-                                    rda: "—",
-                                    bold: true,
-                                  },
-                                  {
-                                    label: "Carbohydrate",
-                                    val: previewSample
-                                      ? n.carbs
-                                      : "{{nutrition.carbs}}",
-                                    rda: "—",
-                                    bold: true,
-                                  },
-                                  {
-                                    label: "Total Sugars",
-                                    val: previewSample
-                                      ? n.totalSugars
-                                      : "{{nutrition.totalSugars}}",
-                                    rda: "—",
-                                    indent: true,
-                                  },
-                                  {
-                                    label: "Added Sugars",
-                                    val: previewSample
-                                      ? n.addedSugars
-                                      : "{{nutrition.addedSugars}}",
-                                    rda: previewSample
-                                      ? n.addedSugarsRda
-                                      : "{{rda}}",
-                                    indent: true,
-                                  },
-                                  {
-                                    label: "Total Fat",
-                                    val: previewSample
-                                      ? n.totalFat
-                                      : "{{nutrition.totalFat}}",
-                                    rda: previewSample
-                                      ? n.totalFatRda
-                                      : "{{rda}}",
-                                    bold: true,
-                                  },
-                                  {
-                                    label: "Saturated Fat",
-                                    val: previewSample
-                                      ? n.satFat
-                                      : "{{nutrition.satFat}}",
-                                    rda: previewSample ? n.satFatRda : "{{rda}}",
-                                    indent: true,
-                                  },
-                                  {
-                                    label: "Sodium",
-                                    val: previewSample
-                                      ? n.sodium
-                                      : "{{nutrition.sodium}}",
-                                    rda: previewSample ? n.sodiumRda : "{{rda}}",
-                                    bold: true,
-                                  },
-                                ].map((row) => (
+                                {nutritionRows.map((row) => (
                                   <tr key={row.label}>
                                     <td
                                       className={cn(
@@ -995,10 +1515,62 @@ export function LabelStudioWorkspace() {
                                       {row.label}
                                     </td>
                                     <td className="py-0.5 text-right font-mono">
-                                      {row.val}
+                                      {editingNutritionInline ? (
+                                        <input
+                                          type="text"
+                                          value={n[row.valKey]}
+                                          onPointerDown={(e) =>
+                                            e.stopPropagation()
+                                          }
+                                          onChange={(e) =>
+                                            setNutritionData((prev) => ({
+                                              ...prev,
+                                              [row.valKey]: e.target.value,
+                                            }))
+                                          }
+                                          onKeyDown={(e) => {
+                                            if (
+                                              e.key === "Enter" ||
+                                              e.key === "Escape"
+                                            ) {
+                                              setEditingNutritionInline(false);
+                                            }
+                                          }}
+                                          className="w-14 rounded border border-blue-400 bg-white px-1 py-0.5 text-right text-[8px] text-slate-900 focus:outline-none"
+                                        />
+                                      ) : (
+                                        n[row.valKey]
+                                      )}
                                     </td>
                                     <td className="py-0.5 text-right font-mono">
-                                      {row.rda}
+                                      {editingNutritionInline && row.rdaKey ? (
+                                        <input
+                                          type="text"
+                                          value={n[row.rdaKey]}
+                                          onPointerDown={(e) =>
+                                            e.stopPropagation()
+                                          }
+                                          onChange={(e) =>
+                                            setNutritionData((prev) => ({
+                                              ...prev,
+                                              [row.rdaKey!]: e.target.value,
+                                            }))
+                                          }
+                                          onKeyDown={(e) => {
+                                            if (
+                                              e.key === "Enter" ||
+                                              e.key === "Escape"
+                                            ) {
+                                              setEditingNutritionInline(false);
+                                            }
+                                          }}
+                                          className="w-10 rounded border border-blue-400 bg-white px-1 py-0.5 text-right text-[8px] text-slate-900 focus:outline-none"
+                                        />
+                                      ) : row.rdaKey ? (
+                                        n[row.rdaKey]
+                                      ) : (
+                                        "—"
+                                      )}
                                     </td>
                                   </tr>
                                 ))}
@@ -1008,7 +1580,7 @@ export function LabelStudioWorkspace() {
                               *Per serve % RDA based on 2000 kcal adult diet
                               (FSSAI / ICMR-NIN).
                             </div>
-                          </button>
+                          </div>
                         );
                       }
 
@@ -1023,9 +1595,13 @@ export function LabelStudioWorkspace() {
                             isSelected(layer.id) && selectionRing
                           )}
                         >
-                          {previewSample
-                            ? layer.fallbackText
-                            : layer.sourceVariable}
+                          {(() => {
+                            const clean = stripBraces(layer.sourceVariable);
+                            if (!clean || clean.startsWith("custom.")) {
+                              return layer.fallbackText;
+                            }
+                            return clean;
+                          })()}
                         </button>
                       );
                     })}
@@ -1043,28 +1619,33 @@ export function LabelStudioWorkspace() {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setSelectedLayerId("ean13-barcode")}
-                      className={cn(
-                        "rounded-[3px] p-1 transition-all",
-                        !isVisible("ean13-barcode") && "opacity-25",
-                        isSelected("ean13-barcode") && selectionRing
-                      )}
-                    >
-                      <Ean13Barcode
-                        code={
-                          previewSample
-                            ? STUDIO_SAMPLE_DATA.barcode
-                            : STUDIO_SAMPLE_DATA.barcode
+                    {hasLayer("ean13-barcode") && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) =>
+                          handleLayerPointerDown("ean13-barcode", e)
                         }
-                      />
-                      {!previewSample && (
-                        <div className="-mt-0.5 bg-white font-mono text-[9px] text-slate-700">
-                          {"{{product.barcode}}"}
-                        </div>
-                      )}
-                    </button>
+                        onPointerMove={handleLayerPointerMove}
+                        onPointerUp={handleLayerPointerUp}
+                        style={getLayerStyle("ean13-barcode")}
+                        className={cn(
+                          "cursor-grab rounded-[3px] p-1 transition-colors select-none active:cursor-grabbing",
+                          !isVisible("ean13-barcode") && "opacity-25",
+                          isSelected("ean13-barcode") && selectionRing
+                        )}
+                      >
+                        {renderResizeHandles("ean13-barcode")}
+                        <Ean13Barcode
+                          code={STUDIO_SAMPLE_DATA.barcode}
+                          fluid
+                        />
+                        {!previewSample && (
+                          <div className="-mt-0.5 bg-white font-mono text-[9px] text-slate-700">
+                            {"{{product.barcode}}"}
+                          </div>
+                        )}
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1075,12 +1656,23 @@ export function LabelStudioWorkspace() {
           <aside className="hidden w-[276px] shrink-0 flex-col overflow-y-auto border-l border-slate-200 bg-white p-4 xl:flex">
             {/* Layer Header */}
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <span className="text-[13.5px] font-bold text-slate-900">
-                {selectedLayer.name}
-              </span>
-              <span className="text-[11px] font-medium text-slate-400">
-                {selectedLayer.typeLabel}
-              </span>
+              <div>
+                <div className="text-[13.5px] font-bold text-slate-900">
+                  {selectedLayer.name}
+                </div>
+                <div className="text-[11px] font-medium text-slate-400">
+                  {selectedLayer.typeLabel}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => deleteLayer(selectedLayer.id)}
+                className="inline-flex h-7.5 items-center gap-1 rounded-[6px] border border-rose-200 bg-white px-2 text-[11.5px] font-semibold text-rose-600 transition-colors hover:bg-rose-50"
+                title="Delete selected layer"
+              >
+                <Trash2 className="size-3" />
+                <span>Delete</span>
+              </button>
             </div>
 
             {/* Transform */}
@@ -1202,6 +1794,145 @@ export function LabelStudioWorkspace() {
                 </div>
               </div>
             </div>
+
+            {/* Batch Fields (when Batch & Dates is selected) */}
+            {selectedLayer.id === "batch-dates" && (
+              <div className="border-b border-slate-100 py-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[12px] font-semibold text-slate-800">
+                    Batch Fields
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setEditingBatchInline((v) => !v)}
+                    className="text-[11px] font-medium text-blue-600 hover:underline"
+                  >
+                    {editingBatchInline ? "Done editing" : "Edit on canvas"}
+                  </button>
+                </div>
+                <div className="mt-2.5 space-y-2">
+                  <div>
+                    <label className="block text-[11px] text-slate-500">
+                      Batch No.
+                    </label>
+                    <input
+                      type="text"
+                      value={batchFields.batchNo}
+                      onChange={(e) =>
+                        setBatchFields((prev) => ({
+                          ...prev,
+                          batchNo: e.target.value,
+                        }))
+                      }
+                      className="mt-1 h-8 w-full rounded-[7px] border border-slate-200 bg-white px-2.5 font-mono text-[11.5px] text-slate-900 focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-500">
+                      Mfg. Date
+                    </label>
+                    <input
+                      type="text"
+                      value={batchFields.mfgDate}
+                      onChange={(e) =>
+                        setBatchFields((prev) => ({
+                          ...prev,
+                          mfgDate: e.target.value,
+                        }))
+                      }
+                      className="mt-1 h-8 w-full rounded-[7px] border border-slate-200 bg-white px-2.5 font-mono text-[11.5px] text-slate-900 focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-500">
+                      Use By
+                    </label>
+                    <input
+                      type="text"
+                      value={batchFields.useBy}
+                      onChange={(e) =>
+                        setBatchFields((prev) => ({
+                          ...prev,
+                          useBy: e.target.value,
+                        }))
+                      }
+                      className="mt-1 h-8 w-full rounded-[7px] border border-slate-200 bg-white px-2.5 font-mono text-[11.5px] text-slate-900 focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Nutrition Values (when Nutrition Facts is selected) */}
+            {selectedLayer.kind === "nutrition" && (
+              <div className="border-b border-slate-100 py-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[12px] font-semibold text-slate-800">
+                    Nutrition Values
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setEditingNutritionInline((v) => !v)}
+                    className="text-[11px] font-medium text-blue-600 hover:underline"
+                  >
+                    {editingNutritionInline ? "Done editing" : "Edit on canvas"}
+                  </button>
+                </div>
+                <div className="mt-2.5 space-y-2">
+                  <div>
+                    <label className="block text-[11px] text-slate-500">
+                      Serving Size
+                    </label>
+                    <input
+                      type="text"
+                      value={nutritionData.servingSize}
+                      onChange={(e) =>
+                        setNutritionData((prev) => ({
+                          ...prev,
+                          servingSize: e.target.value,
+                        }))
+                      }
+                      className="mt-1 h-8 w-full rounded-[7px] border border-slate-200 bg-white px-2.5 font-mono text-[11.5px] text-slate-900 focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                  {(
+                    [
+                      { label: "Energy", key: "energy" },
+                      { label: "Protein", key: "protein" },
+                      { label: "Carbohydrate", key: "carbs" },
+                      { label: "Total Sugars", key: "totalSugars" },
+                      { label: "Added Sugars", key: "addedSugars" },
+                      { label: "Total Fat", key: "totalFat" },
+                      { label: "Saturated Fat", key: "satFat" },
+                      { label: "Sodium", key: "sodium" },
+                    ] as {
+                      label: string;
+                      key: keyof typeof nutritionData;
+                    }[]
+                  ).map((item) => (
+                    <div
+                      key={item.key}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span className="text-[11px] text-slate-600">
+                        {item.label}
+                      </span>
+                      <input
+                        type="text"
+                        value={nutritionData[item.key]}
+                        onChange={(e) =>
+                          setNutritionData((prev) => ({
+                            ...prev,
+                            [item.key]: e.target.value,
+                          }))
+                        }
+                        className="h-7.5 w-24 rounded-[6px] border border-slate-200 bg-white px-2 text-right font-mono text-[11px] text-slate-900 focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Typography */}
             <div className="py-4">

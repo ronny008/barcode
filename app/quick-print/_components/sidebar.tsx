@@ -77,6 +77,7 @@ export const QuickPrintSidebar = React.memo(function QuickPrintSidebar({
     () => getQueueSnapshot(INITIAL_QUEUE_JOBS),
     () => INITIAL_QUEUE_JOBS
   );
+
   const liveQueueCount = queueJobs.filter(
     (j) => j.state === "Processing" || j.state === "Submitted"
   ).length;

@@ -7,6 +7,7 @@ import {
   NavSection,
   QuickPrintSidebar,
 } from "@/app/quick-print/_components/sidebar";
+import { ThemeToggle } from "@/components/theme-toggle";
 import {
   getNextPrintJobId,
   getQueueSnapshot,
@@ -167,6 +168,7 @@ export function PrintQueueWorkspace() {
           </div>
 
           <div className="flex items-center gap-3.5">
+            <ThemeToggle />
             <div className="hidden items-center gap-2 rounded-full border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-[12px] font-medium text-slate-700 sm:inline-flex">
               <span className="size-2 rounded-full bg-emerald-500" />
               <span>Zebra ZD421 ZPL • 300 DPI</span>
@@ -233,7 +235,10 @@ export function PrintQueueWorkspace() {
                 Physically Printed Today
               </div>
               <div className="mt-2 text-[26px] leading-none font-bold tracking-tight text-emerald-600">
-                1,840
+                {jobs
+                  .filter((j) => j.state === "Printed")
+                  .reduce((sum, j) => sum + j.copies, 0)
+                  .toLocaleString()}
               </div>
             </div>
 
@@ -293,7 +298,18 @@ export function PrintQueueWorkspace() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {jobs.map((job, idx) => (
+                  {jobs.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={7}
+                        className="py-10 text-center text-[13px] text-slate-500"
+                      >
+                        Print queue is empty. Submit a print job from Quick
+                        Print to track it here.
+                      </td>
+                    </tr>
+                  ) : (
+                    jobs.map((job, idx) => (
                     <tr
                       key={`${job.id}-${idx}`}
                       className="transition-colors hover:bg-slate-50/70"
@@ -380,7 +396,8 @@ export function PrintQueueWorkspace() {
                         )}
                       </td>
                     </tr>
-                  ))}
+                  ))
+                  )}
                 </tbody>
               </table>
             </div>

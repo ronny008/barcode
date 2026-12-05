@@ -24,6 +24,7 @@ import {
   NavSection,
   QuickPrintSidebar,
 } from "@/app/quick-print/_components/sidebar";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { PRODUCTS as QUICK_PRINT_DEFAULTS } from "@/app/quick-print/_components/data";
 import {
   getCatalogSnapshot,
@@ -362,6 +363,7 @@ export function ProductsWorkspace() {
           </div>
 
           <div className="flex items-center gap-3.5">
+            <ThemeToggle />
             <div className="hidden items-center gap-2 rounded-full border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-[12px] font-medium text-slate-700 sm:inline-flex">
               <span className="size-2 rounded-full bg-emerald-500" />
               <span>Zebra ZD421 ZPL • 300 DPI</span>
@@ -411,9 +413,11 @@ export function ProductsWorkspace() {
               </div>
               <div className="mt-2 flex items-baseline justify-between">
                 <span className="text-[26px] leading-none font-bold tracking-tight text-slate-950">
-                  {43 + products.length}
+                  {products.length}
                 </span>
-                <span className="text-[12px] text-slate-500">4 categories</span>
+                <span className="text-[12px] text-slate-500">
+                  {new Set(products.map((p) => p.category)).size} categories
+                </span>
               </div>
             </div>
 
@@ -423,10 +427,10 @@ export function ProductsWorkspace() {
               </div>
               <div className="mt-2 flex items-baseline justify-between">
                 <span className="text-[26px] leading-none font-bold tracking-tight text-slate-950">
-                  14
+                  {products.reduce((sum, p) => sum + p.batchCount, 0)}
                 </span>
                 <span className="font-mono text-[12px] text-slate-500">
-                  1,420 units
+                  {products.reduce((sum, p) => sum + p.units, 0)} units
                 </span>
               </div>
             </div>
@@ -437,7 +441,7 @@ export function ProductsWorkspace() {
               </div>
               <div className="mt-2 flex items-center justify-between">
                 <span className="text-[26px] leading-none font-bold tracking-tight text-amber-600">
-                  3
+                  {products.filter((p) => p.status === "Near Expiry").length}
                 </span>
                 <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-amber-200/80">
                   ≤ 4 days left

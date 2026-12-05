@@ -23,6 +23,7 @@ import {
   NavSection,
   QuickPrintSidebar,
 } from "@/app/quick-print/_components/sidebar";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { BatchRecord, BatchStatus, INITIAL_BATCHES } from "./batches-data";
 import { INITIAL_QUEUE_JOBS } from "@/app/print-queue/_components/queue-data";
 import { downloadCsvSheet } from "@/lib/export-csv";
@@ -213,6 +214,7 @@ export function BatchesWorkspace() {
           </div>
 
           <div className="flex items-center gap-3.5">
+            <ThemeToggle />
             <div className="hidden items-center gap-2 rounded-full border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-[12px] font-medium text-slate-700 sm:inline-flex">
               <span className="size-2 rounded-full bg-emerald-500" />
               <span>Zebra ZD421 ZPL • 300 DPI</span>
@@ -255,29 +257,31 @@ export function BatchesWorkspace() {
         {/* Workspace Body */}
         <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-5 p-5 lg:p-7">
           {/* Near-Expiry Alert Banner */}
-          <section className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-amber-200 bg-[#FEF6E7] px-4 py-3">
-            <div className="flex items-center gap-2.5 text-[13px] font-medium text-amber-900">
-              <AlertTriangle className="size-4 shrink-0 text-amber-600" />
-              <span>
-                {nearExpiryCount} production batches expire within 4 days —
-                review and prioritize dispatch or reprint shelf-life labels.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleToggleNearExpiryFilter}
-              className={cn(
-                "h-8 rounded-[7px] border px-3 text-[12px] font-semibold transition-colors",
-                expiryFilter === "Near Expiry (≤ 4 days)"
-                  ? "border-amber-500 bg-amber-600 text-white"
-                  : "border-amber-300 bg-white text-amber-900 hover:bg-amber-50"
-              )}
-            >
-              {expiryFilter === "Near Expiry (≤ 4 days)"
-                ? "Showing Near Expiry"
-                : "Filter Near Expiry"}
-            </button>
-          </section>
+          {nearExpiryCount > 0 && (
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-amber-200 bg-[#FEF6E7] px-4 py-3">
+              <div className="flex items-center gap-2.5 text-[13px] font-medium text-amber-900">
+                <AlertTriangle className="size-4 shrink-0 text-amber-600" />
+                <span>
+                  {nearExpiryCount} production batches expire within 4 days —
+                  review and prioritize dispatch or reprint shelf-life labels.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleToggleNearExpiryFilter}
+                className={cn(
+                  "h-8 rounded-[7px] border px-3 text-[12px] font-semibold transition-colors",
+                  expiryFilter === "Near Expiry (≤ 4 days)"
+                    ? "border-amber-500 bg-amber-600 text-white"
+                    : "border-amber-300 bg-white text-amber-900 hover:bg-amber-50"
+                )}
+              >
+                {expiryFilter === "Near Expiry (≤ 4 days)"
+                  ? "Showing Near Expiry"
+                  : "Filter Near Expiry"}
+              </button>
+            </section>
+          )}
 
           {/* Filter & Action Toolbar */}
           <section className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-slate-200 bg-white p-3.5 shadow-xs">
