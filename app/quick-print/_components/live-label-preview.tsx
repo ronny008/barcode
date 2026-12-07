@@ -66,14 +66,18 @@ export const LiveLabelPreview = React.memo(function LiveLabelPreview({
                 {product.name}
               </div>
             </div>
-            {product.isVeg && (
-              <div
-                className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[2px] border-[1.5px] border-emerald-700"
-                title="Vegetarian"
-              >
-                <span className="size-2 rounded-full bg-emerald-700" />
-              </div>
-            )}
+            <div
+              className={`mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[2px] border-[1.5px] ${
+                product.isVeg ? "border-emerald-700" : "border-red-600"
+              }`}
+              title={product.isVeg ? "Vegetarian" : "Non-Vegetarian"}
+            >
+              <span
+                className={`size-2 rounded-full ${
+                  product.isVeg ? "bg-emerald-700" : "bg-red-600"
+                }`}
+              />
+            </div>
           </div>
 
           {/* Net Wt & MRP */}

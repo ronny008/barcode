@@ -203,14 +203,22 @@ export function ProductDetailWorkspace({
                 <section className="rounded-[12px] border border-slate-200 bg-white p-5 shadow-xs">
                   <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
                     <div className="flex items-start gap-3">
-                      {product.isVeg && (
-                        <div
-                          className="mt-1 flex size-4.5 shrink-0 items-center justify-center rounded-[2px] border-[1.5px] border-emerald-700"
-                          title="Vegetarian"
-                        >
-                          <span className="size-2 rounded-full bg-emerald-700" />
-                        </div>
-                      )}
+                      <div
+                        className={cn(
+                          "mt-1 flex size-4.5 shrink-0 items-center justify-center rounded-[2px] border-[1.5px]",
+                          product.isVeg
+                            ? "border-emerald-700"
+                            : "border-red-600"
+                        )}
+                        title={product.isVeg ? "Vegetarian" : "Non-Vegetarian"}
+                      >
+                        <span
+                          className={cn(
+                            "size-2 rounded-full",
+                            product.isVeg ? "bg-emerald-700" : "bg-red-600"
+                          )}
+                        />
+                      </div>
                       <div>
                         <h2 className="text-[17px] font-bold text-slate-950">
                           {product.name}
@@ -408,11 +416,21 @@ export function ProductDetailWorkspace({
                             {product.name}
                           </div>
                         </div>
-                        {product.isVeg && (
-                          <div className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[2px] border-[1.5px] border-emerald-700">
-                            <span className="size-2 rounded-full bg-emerald-700" />
-                          </div>
-                        )}
+                        <div
+                          className={cn(
+                            "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[2px] border-[1.5px]",
+                            product.isVeg
+                              ? "border-emerald-700"
+                              : "border-red-600"
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "size-2 rounded-full",
+                              product.isVeg ? "bg-emerald-700" : "bg-red-600"
+                            )}
+                          />
+                        </div>
                       </div>
 
                       <div className="mt-3 flex items-baseline justify-between gap-2 border-b border-slate-200 pb-2.5">

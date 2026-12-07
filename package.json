@@ -12,6 +12,8 @@
     "@base-ui/react": "^1.9.0",
     "@shadcn/react": "^0.3.1",
     "@tanstack/react-form": "^1.33.5",
+    "@zxing/browser": "^0.2.1",
+    "@zxing/library": "^0.23.0",
     "better-auth": "^1.7.15",
     "class-variance-authority": "^0.7.1",
     "cmdk": "^1.1.1",

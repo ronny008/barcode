@@ -1073,25 +1073,57 @@ export function LabelStudioWorkspace() {
                         <div />
                       )}
 
-                      {hasLayer("fssai-veg-mark") && (
-                        <button
-                          type="button"
-                          onPointerDown={(e) =>
-                            handleLayerPointerDown("fssai-veg-mark", e)
-                          }
-                          onPointerMove={handleLayerPointerMove}
-                          onPointerUp={handleLayerPointerUp}
-                          style={getLayerStyle("fssai-veg-mark")}
-                          className={cn(
-                            "mt-0.5 flex size-4.5 shrink-0 cursor-grab items-center justify-center rounded-[2px] border-[1.5px] border-emerald-700 bg-white select-none active:cursor-grabbing",
-                            !isVisible("fssai-veg-mark") && "opacity-25",
-                            isSelected("fssai-veg-mark") && selectionRing
-                          )}
-                          title="FSSAI Veg Mark"
-                        >
-                          <span className="size-2 rounded-full bg-emerald-700" />
-                        </button>
-                      )}
+                      {hasLayer("fssai-veg-mark") && (() => {
+                        const vegLayer = getLayerObj("fssai-veg-mark");
+                        const isNonVeg =
+                          vegLayer?.fallbackText.toUpperCase() === "NON-VEG";
+                        return (
+                          <button
+                            type="button"
+                            onDoubleClick={(e) => {
+                              e.stopPropagation();
+                              commitLayerChange(
+                                layers.map((l) =>
+                                  l.id === "fssai-veg-mark"
+                                    ? {
+                                        ...l,
+                                        fallbackText: isNonVeg
+                                          ? "VEG"
+                                          : "NON-VEG",
+                                      }
+                                    : l
+                                )
+                              );
+                            }}
+                            onPointerDown={(e) =>
+                              handleLayerPointerDown("fssai-veg-mark", e)
+                            }
+                            onPointerMove={handleLayerPointerMove}
+                            onPointerUp={handleLayerPointerUp}
+                            style={getLayerStyle("fssai-veg-mark")}
+                            className={cn(
+                              "mt-0.5 flex size-4.5 shrink-0 cursor-grab items-center justify-center rounded-[2px] border-[1.5px] bg-white select-none active:cursor-grabbing",
+                              isNonVeg
+                                ? "border-red-600"
+                                : "border-emerald-700",
+                              !isVisible("fssai-veg-mark") && "opacity-25",
+                              isSelected("fssai-veg-mark") && selectionRing
+                            )}
+                            title={
+                              isNonVeg
+                                ? "Non-Vegetarian (Double-click to switch to Veg)"
+                                : "Vegetarian (Double-click to switch to Non-Veg)"
+                            }
+                          >
+                            <span
+                              className={cn(
+                                "size-2 rounded-full",
+                                isNonVeg ? "bg-red-600" : "bg-emerald-700"
+                              )}
+                            />
+                          </button>
+                        );
+                      })()}
                     </div>
                   )}
 
@@ -1794,6 +1826,51 @@ export function LabelStudioWorkspace() {
                 </div>
               </div>
             </div>
+
+            {/* Dietary Type (when FSSAI Veg Mark is selected) */}
+            {selectedLayer.id === "fssai-veg-mark" && (
+              <div className="border-b border-slate-100 py-4">
+                <h3 className="text-[12px] font-semibold text-slate-800">
+                  Dietary Mark Color
+                </h3>
+                <div className="mt-2.5 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateSelectedLayer({ fallbackText: "VEG" })
+                    }
+                    className={cn(
+                      "flex h-9 items-center justify-center gap-2 rounded-[8px] border text-[12px] font-semibold transition-colors",
+                      selectedLayer.fallbackText.toUpperCase() !== "NON-VEG"
+                        ? "border-emerald-600 bg-emerald-50 text-emerald-800"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    )}
+                  >
+                    <span className="flex size-3.5 items-center justify-center rounded-[2px] border border-emerald-700 bg-white">
+                      <span className="size-1.5 rounded-full bg-emerald-700" />
+                    </span>
+                    <span>Veg</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateSelectedLayer({ fallbackText: "NON-VEG" })
+                    }
+                    className={cn(
+                      "flex h-9 items-center justify-center gap-2 rounded-[8px] border text-[12px] font-semibold transition-colors",
+                      selectedLayer.fallbackText.toUpperCase() === "NON-VEG"
+                        ? "border-red-600 bg-red-50 text-red-700"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    )}
+                  >
+                    <span className="flex size-3.5 items-center justify-center rounded-[2px] border border-red-600 bg-white">
+                      <span className="size-1.5 rounded-full bg-red-600" />
+                    </span>
+                    <span>Non-Veg</span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Batch Fields (when Batch & Dates is selected) */}
             {selectedLayer.id === "batch-dates" && (

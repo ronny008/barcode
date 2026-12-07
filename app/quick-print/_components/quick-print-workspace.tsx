@@ -1,8 +1,11 @@
 "use client";
 
 import React, {
+  useCallback,
   useDeferredValue,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -41,6 +44,7 @@ import { NavSection, QuickPrintSidebar } from "./sidebar";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { LiveLabelPreview } from "./live-label-preview";
 import { Ean13Barcode } from "./ean13-barcode";
+import { BarcodeScannerModal } from "./barcode-scanner-modal";
 
 const emptySubscribe = () => () => {};
 
@@ -100,7 +104,6 @@ export function QuickPrintWorkspace() {
   const [printJobs, setPrintJobs] = useState<PrintJob[]>(INITIAL_PRINT_JOBS);
   const [queueCount, setQueueCount] = useState<number>(2);
   const [scannerOpen, setScannerOpen] = useState(false);
-  const [barcodeInput, setBarcodeInput] = useState("");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isPrinting, setIsPrinting] = useState(false);
   const [printCopiesCount, setPrintCopiesCount] = useState(1);
@@ -119,6 +122,7 @@ export function QuickPrintWorkspace() {
   const [newBatchNo, setNewBatchNo] = useState("B-261204-A");
   const [newShelfLife, setNewShelfLife] = useState("4");
   const [newUnits, setNewUnits] = useState("120");
+  const [newIsVeg, setNewIsVeg] = useState(true);
 
   const selectedProduct = useMemo(() => {
     if (products.length === 0) return undefined;
@@ -239,7 +243,7 @@ export function QuickPrintWorkspace() {
       ingredients:
         newIngredients.trim() || "Wheat Flour, Water, Sea Salt.",
       allergen: newAllergen.trim() || "Contains Wheat (Gluten).",
-      isVeg: true,
+      isVeg: newIsVeg,
       batches: [
         {
           id: batchId,
@@ -341,24 +345,69 @@ export function QuickPrintWorkspace() {
     showToast(`Reprint queued for ${job.productAndBatch} (${job.copies} copies)`);
   };
 
-  const handleBarcodeSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = barcodeInput.trim();
-    if (!trimmed) return;
-    const match = products.find(
-      (p) =>
-        p.ean13 === trimmed ||
-        p.sku.toLowerCase() === trimmed.toLowerCase()
-    );
-    if (match) {
-      handleSelectProduct(match.id);
+  const handleBarcodeDetected = useCallback(
+    (code: string) => {
+      const trimmed = code.trim();
+      if (!trimmed) return;
+      const match = products.find(
+        (p) =>
+          p.ean13 === trimmed ||
+          p.sku.toLowerCase() === trimmed.toLowerCase()
+      );
       setScannerOpen(false);
-      setBarcodeInput("");
-      showToast(`Matched ${match.name} (${match.sku})`);
-    } else {
-      showToast(`No SKU found for barcode "${trimmed}"`);
-    }
-  };
+      if (match) {
+        handleSelectProduct(match.id);
+        showToast(`Scanned ${match.name} (${match.sku})`);
+      } else {
+        setSearchQuery(trimmed);
+        showToast(`Scanned "${trimmed}" — no exact SKU match`);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [products]
+  );
+
+  // Global USB HID barcode scanner listener (works when not typing in an input)
+  const usbBufferRef = useRef("");
+  const usbLastKeyTimeRef = useRef(0);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+
+      const now = Date.now();
+      if (now - usbLastKeyTimeRef.current > 120) {
+        usbBufferRef.current = "";
+      }
+      usbLastKeyTimeRef.current = now;
+
+      if (e.key === "Enter") {
+        const scanned = usbBufferRef.current.trim();
+        usbBufferRef.current = "";
+        if (scanned.length >= 4) {
+          e.preventDefault();
+          handleBarcodeDetected(scanned);
+        }
+        return;
+      }
+
+      if (e.key.length === 1) {
+        usbBufferRef.current += e.key;
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleBarcodeDetected]);
 
   const quickQuantities = [10, 25, 50, 100];
 
@@ -497,29 +546,6 @@ export function QuickPrintWorkspace() {
                   </button>
                 </div>
               </div>
-
-              {/* Optional Inline Barcode Scanner Input */}
-              {scannerOpen && (
-                <form
-                  onSubmit={handleBarcodeSubmit}
-                  className="mt-3 flex items-center gap-2 rounded-[8px] border border-blue-200 bg-blue-50/70 p-2.5"
-                >
-                  <input
-                    type="text"
-                    value={barcodeInput}
-                    onChange={(e) => setBarcodeInput(e.target.value)}
-                    placeholder="Enter or scan EAN-13 (e.g. 8901234567908) or SKU..."
-                    className="h-8 flex-1 rounded-[6px] border border-slate-200 bg-white px-2.5 text-[12.5px] text-slate-900 outline-none focus:border-blue-500"
-                    autoFocus
-                  />
-                  <button
-                    type="submit"
-                    className="h-8 rounded-[6px] bg-[#0F294A] px-3 text-[12px] font-semibold text-white hover:bg-[#163863]"
-                  >
-                    Lookup
-                  </button>
-                </form>
-              )}
 
               {/* Search Bar */}
               <div className="relative mt-3.5">
@@ -1052,6 +1078,44 @@ export function QuickPrintWorkspace() {
                 />
               </div>
 
+              <div>
+                <label className="block text-[12px] font-medium text-slate-700">
+                  Dietary Mark
+                </label>
+                <div className="mt-1 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setNewIsVeg(true)}
+                    className={cn(
+                      "flex h-9 items-center justify-center gap-2 rounded-[8px] border text-[12.5px] font-semibold transition-colors",
+                      newIsVeg
+                        ? "border-emerald-600 bg-emerald-50 text-emerald-800"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    )}
+                  >
+                    <span className="flex size-3.5 items-center justify-center rounded-[2px] border border-emerald-700 bg-white">
+                      <span className="size-1.5 rounded-full bg-emerald-700" />
+                    </span>
+                    <span>Veg (Green)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewIsVeg(false)}
+                    className={cn(
+                      "flex h-9 items-center justify-center gap-2 rounded-[8px] border text-[12.5px] font-semibold transition-colors",
+                      !newIsVeg
+                        ? "border-red-600 bg-red-50 text-red-700"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    )}
+                  >
+                    <span className="flex size-3.5 items-center justify-center rounded-[2px] border border-red-600 bg-white">
+                      <span className="size-1.5 rounded-full bg-red-600" />
+                    </span>
+                    <span>Non-Veg (Red)</span>
+                  </button>
+                </div>
+              </div>
+
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -1073,6 +1137,13 @@ export function QuickPrintWorkspace() {
       )}
     </div>
 
+    {/* Camera Barcode Scanner Modal */}
+    <BarcodeScannerModal
+      open={scannerOpen}
+      onClose={() => setScannerOpen(false)}
+      onDetected={handleBarcodeDetected}
+    />
+
     {/* Printable Thermal Label Sheet (mounted only during browser print) */}
     {isPrinting && selectedProduct && selectedBatch && (
       <div className="hidden print:grid print:grid-cols-2 print:gap-3 print:bg-white print:p-2">
@@ -1090,11 +1161,19 @@ export function QuickPrintWorkspace() {
                   {selectedProduct.name}
                 </div>
               </div>
-              {selectedProduct.isVeg && (
-                <div className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[2px] border-[1.5px] border-emerald-700">
-                  <span className="size-2 rounded-full bg-emerald-700" />
-                </div>
-              )}
+              <div
+                className={`mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[2px] border-[1.5px] ${
+                  selectedProduct.isVeg
+                    ? "border-emerald-700"
+                    : "border-red-600"
+                }`}
+              >
+                <span
+                  className={`size-2 rounded-full ${
+                    selectedProduct.isVeg ? "bg-emerald-700" : "bg-red-600"
+                  }`}
+                />
+              </div>
             </div>
 
             <div className="mt-2.5 flex items-baseline justify-between gap-2 border-b border-slate-200 pb-2">

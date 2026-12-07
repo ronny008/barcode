@@ -96,6 +96,7 @@ export function ProductsWorkspace() {
   const [formUnits, setFormUnits] = useState("120");
   const [formStatus, setFormStatus] = useState<ProductStockStatus>("In Stock");
   const [formTemplate, setFormTemplate] = useState("FSSAI Pack (75×50)");
+  const [formIsVeg, setFormIsVeg] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<CatalogProduct | null>(null);
 
   const showToast = (msg: string) => {
@@ -235,6 +236,7 @@ export function ProductsWorkspace() {
     setFormUnits("120");
     setFormStatus("In Stock");
     setFormTemplate("FSSAI Pack (75×50)");
+    setFormIsVeg(true);
     setModalOpen(true);
   };
 
@@ -250,6 +252,7 @@ export function ProductsWorkspace() {
     setFormUnits(String(product.units));
     setFormStatus(product.status);
     setFormTemplate(product.template);
+    setFormIsVeg(product.isVeg);
     setModalOpen(true);
   };
 
@@ -271,6 +274,7 @@ export function ProductsWorkspace() {
         units: parsedUnits,
         status: formStatus,
         template: formTemplate,
+        isVeg: formIsVeg,
       };
       setProducts((prev) =>
         prev.map((p) => (p.id === editingProduct.id ? updated : p))
@@ -291,7 +295,7 @@ export function ProductsWorkspace() {
         batchCount: 1,
         status: formStatus,
         template: formTemplate,
-        isVeg: true,
+        isVeg: formIsVeg,
       };
       setProducts((prev) => [newProduct, ...prev]);
       upsertQuickPrintFromCatalog(newProduct, QUICK_PRINT_DEFAULTS);
@@ -641,14 +645,28 @@ export function ProductsWorkspace() {
                           {/* Product & SKU */}
                           <td className="py-3.5 pr-4">
                             <div className="flex items-start gap-2.5">
-                              {product.isVeg && (
-                                <div
-                                  className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[2px] border-[1.5px] border-emerald-700"
-                                  title="Vegetarian"
-                                >
-                                  <span className="size-1.5 rounded-full bg-emerald-700" />
-                                </div>
-                              )}
+                              <div
+                                className={cn(
+                                  "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[2px] border-[1.5px]",
+                                  product.isVeg
+                                    ? "border-emerald-700"
+                                    : "border-red-600"
+                                )}
+                                title={
+                                  product.isVeg
+                                    ? "Vegetarian"
+                                    : "Non-Vegetarian"
+                                }
+                              >
+                                <span
+                                  className={cn(
+                                    "size-1.5 rounded-full",
+                                    product.isVeg
+                                      ? "bg-emerald-700"
+                                      : "bg-red-600"
+                                  )}
+                                />
+                              </div>
                               <div>
                                 <div className="text-[13.5px] font-semibold text-slate-900">
                                   {product.name}
@@ -1002,6 +1020,44 @@ export function ProductsWorkspace() {
                     Bakery Pouch (50×30)
                   </option>
                 </select>
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-medium text-slate-700">
+                  Dietary Mark
+                </label>
+                <div className="mt-1 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFormIsVeg(true)}
+                    className={cn(
+                      "flex h-9 items-center justify-center gap-2 rounded-[8px] border text-[12.5px] font-semibold transition-colors",
+                      formIsVeg
+                        ? "border-emerald-600 bg-emerald-50 text-emerald-800"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    )}
+                  >
+                    <span className="flex size-3.5 items-center justify-center rounded-[2px] border border-emerald-700 bg-white">
+                      <span className="size-1.5 rounded-full bg-emerald-700" />
+                    </span>
+                    <span>Veg (Green)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormIsVeg(false)}
+                    className={cn(
+                      "flex h-9 items-center justify-center gap-2 rounded-[8px] border text-[12.5px] font-semibold transition-colors",
+                      !formIsVeg
+                        ? "border-red-600 bg-red-50 text-red-700"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    )}
+                  >
+                    <span className="flex size-3.5 items-center justify-center rounded-[2px] border border-red-600 bg-white">
+                      <span className="size-1.5 rounded-full bg-red-600" />
+                    </span>
+                    <span>Non-Veg (Red)</span>
+                  </button>
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
