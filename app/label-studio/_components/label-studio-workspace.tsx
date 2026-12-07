@@ -984,20 +984,48 @@ export function LabelStudioWorkspace() {
 
             <div className="h-4 w-px bg-slate-200" />
 
-            {/* Editable Canvas Size (mm) */}
-            <div className="hidden items-center gap-1 text-[11.5px] text-slate-500 sm:flex">
-              <span>Canvas:</span>
+            {/* Editable Canvas Size (mm) + Small / Medium / Large Presets */}
+            <div className="hidden items-center gap-1.5 text-[11.5px] text-slate-500 sm:flex">
+              <div className="inline-flex items-center rounded-[6px] border border-slate-200 bg-slate-50 p-0.5">
+                {[
+                  { label: "Small", w: 50, h: 30 },
+                  { label: "Medium", w: 75, h: 50 },
+                  { label: "Large", w: 100, h: 75 },
+                ].map((preset) => {
+                  const active =
+                    canvasSize.widthMm === preset.w &&
+                    canvasSize.heightMm === preset.h;
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() =>
+                        setCanvasSize({ widthMm: preset.w, heightMm: preset.h })
+                      }
+                      title={`${preset.label} (${preset.w}×${preset.h} mm)`}
+                      className={cn(
+                        "rounded-[4px] px-2 py-0.5 text-[11px] font-medium transition-colors",
+                        active
+                          ? "bg-white text-[#0F294A] shadow-2xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      )}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
               <input
                 type="number"
-                min={40}
-                max={130}
+                min={30}
+                max={150}
                 value={canvasSize.widthMm}
                 onChange={(e) =>
                   setCanvasSize((prev) => ({
                     ...prev,
                     widthMm: Math.max(
-                      40,
-                      Math.min(130, parseInt(e.target.value, 10) || 75)
+                      30,
+                      Math.min(150, parseInt(e.target.value, 10) || 75)
                     ),
                   }))
                 }
@@ -1007,15 +1035,15 @@ export function LabelStudioWorkspace() {
               <span>×</span>
               <input
                 type="number"
-                min={25}
-                max={100}
+                min={20}
+                max={120}
                 value={canvasSize.heightMm}
                 onChange={(e) =>
                   setCanvasSize((prev) => ({
                     ...prev,
                     heightMm: Math.max(
-                      25,
-                      Math.min(100, parseInt(e.target.value, 10) || 50)
+                      20,
+                      Math.min(120, parseInt(e.target.value, 10) || 50)
                     ),
                   }))
                 }
@@ -1279,7 +1307,14 @@ export function LabelStudioWorkspace() {
                   onPointerDown={handleCanvasDragStart}
                   onPointerMove={handleCanvasDragMove}
                   onPointerUp={handleCanvasDragEnd}
-                  className="label-paper relative cursor-grab rounded-[6px] border border-slate-300 bg-white p-4 shadow-md active:cursor-grabbing"
+                  className={cn(
+                    "label-paper relative cursor-grab rounded-[6px] border border-slate-300 bg-white shadow-md active:cursor-grabbing",
+                    canvasSize.widthMm <= 55
+                      ? "p-2.5"
+                      : canvasSize.widthMm >= 95
+                        ? "p-5"
+                        : "p-4"
+                  )}
                   style={{
                     width: `${Math.round(canvasSize.widthMm * (410 / 75))}px`,
                     minHeight: `${Math.round(canvasSize.heightMm * (410 / 75))}px`,
@@ -1765,6 +1800,41 @@ export function LabelStudioWorkspace() {
                                 NUTRITIONAL INFORMATION
                               </span>
                               <div className="flex items-center gap-1.5 font-mono text-[8px] text-slate-600">
+                                {isSelected(layer.id) && !editingNutritionInline && (
+                                  <div
+                                    className="inline-flex items-center rounded border border-slate-200 bg-slate-50 p-0.5 font-sans"
+                                    onPointerDown={(e) => e.stopPropagation()}
+                                  >
+                                    {(["Table", "Column"] as const).map(
+                                      (mode) => {
+                                        const active =
+                                          (layer.format === "Column"
+                                            ? "Column"
+                                            : "Table") === mode;
+                                        return (
+                                          <button
+                                            key={mode}
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              updateSelectedLayer({
+                                                format: mode,
+                                              });
+                                            }}
+                                            className={cn(
+                                              "rounded-[2px] px-1.5 py-0.5 text-[7px] font-semibold transition-colors",
+                                              active
+                                                ? "bg-white text-[#0F294A] shadow-2xs"
+                                                : "text-slate-500 hover:text-slate-800"
+                                            )}
+                                          >
+                                            {mode}
+                                          </button>
+                                        );
+                                      }
+                                    )}
+                                  </div>
+                                )}
                                 <span>Serving:</span>
                                 {editingNutritionInline ? (
                                   <>
@@ -1797,33 +1867,24 @@ export function LabelStudioWorkspace() {
                                 )}
                               </div>
                             </div>
-                            <table className="mt-1 w-full border-collapse text-[8px]">
-                              <thead>
-                                <tr className="border-b border-slate-200 text-slate-600">
-                                  <th className="py-0.5 text-left font-semibold">
-                                    Nutrients
-                                  </th>
-                                  <th className="py-0.5 text-right font-semibold">
-                                    Per 100 g
-                                  </th>
-                                  <th className="py-0.5 text-right font-semibold">
-                                    % RDA*
-                                  </th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-slate-100 text-slate-800">
+                            {layer.format === "Column" ? (
+                              <div className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 text-[8px] text-slate-800">
                                 {nutritionRows.map((row) => (
-                                  <tr key={row.label}>
-                                    <td
+                                  <div
+                                    key={row.label}
+                                    className="flex items-center justify-between gap-1 border-b border-slate-100 pb-0.5"
+                                  >
+                                    <span
                                       className={cn(
-                                        "py-0.5",
-                                        row.bold && "font-semibold",
-                                        row.indent && "pl-2 text-slate-600"
+                                        "truncate",
+                                        row.bold
+                                          ? "font-semibold text-slate-900"
+                                          : "text-slate-600"
                                       )}
                                     >
                                       {row.label}
-                                    </td>
-                                    <td className="py-0.5 text-right font-mono">
+                                    </span>
+                                    <span className="shrink-0 font-mono">
                                       {editingNutritionInline ? (
                                         <input
                                           type="text"
@@ -1845,46 +1906,118 @@ export function LabelStudioWorkspace() {
                                               setEditingNutritionInline(false);
                                             }
                                           }}
-                                          className="w-14 rounded border border-blue-400 bg-white px-1 py-0.5 text-right text-[8px] text-slate-900 focus:outline-none"
+                                          className="w-12 rounded border border-blue-400 bg-white px-1 py-0.5 text-right text-[8px] text-slate-900 focus:outline-none"
                                         />
                                       ) : (
-                                        n[row.valKey]
+                                        <>
+                                          {n[row.valKey]}
+                                          {row.rdaKey &&
+                                            n[row.rdaKey] &&
+                                            n[row.rdaKey] !== "—" && (
+                                              <span className="ml-1 text-[7px] text-slate-500">
+                                                ({n[row.rdaKey]})
+                                              </span>
+                                            )}
+                                        </>
                                       )}
-                                    </td>
-                                    <td className="py-0.5 text-right font-mono">
-                                      {editingNutritionInline && row.rdaKey ? (
-                                        <input
-                                          type="text"
-                                          value={n[row.rdaKey]}
-                                          onPointerDown={(e) =>
-                                            e.stopPropagation()
-                                          }
-                                          onChange={(e) =>
-                                            setNutritionData((prev) => ({
-                                              ...prev,
-                                              [row.rdaKey!]: e.target.value,
-                                            }))
-                                          }
-                                          onKeyDown={(e) => {
-                                            if (
-                                              e.key === "Enter" ||
-                                              e.key === "Escape"
-                                            ) {
-                                              setEditingNutritionInline(false);
-                                            }
-                                          }}
-                                          className="w-10 rounded border border-blue-400 bg-white px-1 py-0.5 text-right text-[8px] text-slate-900 focus:outline-none"
-                                        />
-                                      ) : row.rdaKey ? (
-                                        n[row.rdaKey]
-                                      ) : (
-                                        "—"
-                                      )}
-                                    </td>
-                                  </tr>
+                                    </span>
+                                  </div>
                                 ))}
-                              </tbody>
-                            </table>
+                              </div>
+                            ) : (
+                              <table className="mt-1 w-full border-collapse text-[8px]">
+                                <thead>
+                                  <tr className="border-b border-slate-200 text-slate-600">
+                                    <th className="py-0.5 text-left font-semibold">
+                                      Nutrients
+                                    </th>
+                                    <th className="py-0.5 text-right font-semibold">
+                                      Per 100 g
+                                    </th>
+                                    <th className="py-0.5 text-right font-semibold">
+                                      % RDA*
+                                    </th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100 text-slate-800">
+                                  {nutritionRows.map((row) => (
+                                    <tr key={row.label}>
+                                      <td
+                                        className={cn(
+                                          "py-0.5",
+                                          row.bold && "font-semibold",
+                                          row.indent && "pl-2 text-slate-600"
+                                        )}
+                                      >
+                                        {row.label}
+                                      </td>
+                                      <td className="py-0.5 text-right font-mono">
+                                        {editingNutritionInline ? (
+                                          <input
+                                            type="text"
+                                            value={n[row.valKey]}
+                                            onPointerDown={(e) =>
+                                              e.stopPropagation()
+                                            }
+                                            onChange={(e) =>
+                                              setNutritionData((prev) => ({
+                                                ...prev,
+                                                [row.valKey]: e.target.value,
+                                              }))
+                                            }
+                                            onKeyDown={(e) => {
+                                              if (
+                                                e.key === "Enter" ||
+                                                e.key === "Escape"
+                                              ) {
+                                                setEditingNutritionInline(
+                                                  false
+                                                );
+                                              }
+                                            }}
+                                            className="w-14 rounded border border-blue-400 bg-white px-1 py-0.5 text-right text-[8px] text-slate-900 focus:outline-none"
+                                          />
+                                        ) : (
+                                          n[row.valKey]
+                                        )}
+                                      </td>
+                                      <td className="py-0.5 text-right font-mono">
+                                        {editingNutritionInline && row.rdaKey ? (
+                                          <input
+                                            type="text"
+                                            value={n[row.rdaKey]}
+                                            onPointerDown={(e) =>
+                                              e.stopPropagation()
+                                            }
+                                            onChange={(e) =>
+                                              setNutritionData((prev) => ({
+                                                ...prev,
+                                                [row.rdaKey!]: e.target.value,
+                                              }))
+                                            }
+                                            onKeyDown={(e) => {
+                                              if (
+                                                e.key === "Enter" ||
+                                                e.key === "Escape"
+                                              ) {
+                                                setEditingNutritionInline(
+                                                  false
+                                                );
+                                              }
+                                            }}
+                                            className="w-10 rounded border border-blue-400 bg-white px-1 py-0.5 text-right text-[8px] text-slate-900 focus:outline-none"
+                                          />
+                                        ) : row.rdaKey ? (
+                                          n[row.rdaKey]
+                                        ) : (
+                                          "—"
+                                        )}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            )}
                             <div className="mt-1 border-t border-slate-200 pt-1 text-[7px] text-slate-500">
                               *Per serve % RDA based on 2000 kcal adult diet
                               (FSSAI / ICMR-NIN).
@@ -2235,6 +2368,36 @@ export function LabelStudioWorkspace() {
                 <div className="mt-2.5 space-y-2">
                   <div>
                     <label className="block text-[11px] text-slate-500">
+                      Layout Type
+                    </label>
+                    <div className="mt-1 grid grid-cols-2 gap-1 rounded-[7px] border border-slate-200 bg-slate-50 p-0.5">
+                      {(["Table", "Column"] as const).map((mode) => {
+                        const active =
+                          (selectedLayer.format === "Column"
+                            ? "Column"
+                            : "Table") === mode;
+                        return (
+                          <button
+                            key={mode}
+                            type="button"
+                            onClick={() =>
+                              updateSelectedLayer({ format: mode })
+                            }
+                            className={cn(
+                              "h-7 rounded-[5px] text-[11.5px] font-medium transition-colors",
+                              active
+                                ? "bg-white text-[#0F294A] shadow-2xs"
+                                : "text-slate-600 hover:text-slate-900"
+                            )}
+                          >
+                            {mode} Type
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-500">
                       Serving Size
                     </label>
                     <input
@@ -2422,7 +2585,7 @@ export function LabelStudioWorkspace() {
                   <input
                     type="text"
                     readOnly
-                    value={`${layers.length} layers (75×50 mm)`}
+                    value={`${layers.length} layers (${canvasSize.widthMm}×${canvasSize.heightMm} mm)`}
                     className="mt-1 h-9 w-full rounded-[8px] border border-slate-200 bg-slate-50 px-3 text-[12.5px] text-slate-600 focus:outline-none"
                   />
                 </div>
