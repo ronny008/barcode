@@ -10,6 +10,7 @@ import {
   Menu,
   X,
   Package,
+  RefreshCw,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -30,6 +31,7 @@ import {
   upsertQuickPrintFromCatalog,
 } from "@/lib/product-store";
 import { INITIAL_CATALOG_PRODUCTS } from "./products-data";
+import { generateShortBarcodeNumber } from "@/lib/barcode/barcode-validation";
 
 interface ProductDetailWorkspaceProps {
   productId: string;
@@ -79,6 +81,19 @@ export function ProductDetailWorkspace({
     saveCatalogProducts(next);
     removeQuickPrintBySkus([product.sku], QUICK_PRINT_DEFAULTS);
     router.push("/products");
+  };
+
+  const handleGenerateShortBarcode = () => {
+    if (!product) return;
+    const shortCode = generateShortBarcodeNumber(
+      products.map((p) => p.barcode)
+    );
+    const updatedProduct = { ...product, barcode: shortCode };
+    const next = products.map((p) =>
+      p.id === product.id ? updatedProduct : p
+    );
+    saveCatalogProducts(next);
+    upsertQuickPrintFromCatalog(updatedProduct, QUICK_PRINT_DEFAULTS);
   };
 
   return (
@@ -271,10 +286,21 @@ export function ProductDetailWorkspace({
                   <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
                     <div>
                       <div className="text-[11.5px] font-medium text-slate-500">
-                        EAN-13 Barcode
+                        Barcode
                       </div>
-                      <div className="mt-1 font-mono text-[13px] font-semibold text-slate-900">
-                        {product.barcode}
+                      <div className="mt-1 flex items-center gap-2">
+                        <span className="font-mono text-[13px] font-semibold text-slate-900">
+                          {product.barcode}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleGenerateShortBarcode}
+                          title="Generate a short 6-digit barcode number"
+                          className="inline-flex h-6 items-center gap-1 rounded-[5px] border border-slate-200 bg-slate-50 px-2 text-[10.5px] font-medium text-slate-700 transition-colors hover:bg-slate-100"
+                        >
+                          <RefreshCw className="size-3" />
+                          <span>Short Code</span>
+                        </button>
                       </div>
                     </div>
                     <div>

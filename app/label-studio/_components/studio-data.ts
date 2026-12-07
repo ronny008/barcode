@@ -138,7 +138,7 @@ export const INITIAL_STUDIO_LAYERS: StudioLayer[] = [
     width: "28.0",
     rotation: "0°",
     sourceVariable: "{{product.barcode}}",
-    fallbackText: "8901234567890",
+    fallbackText: "104829",
     format: "EAN-13",
     fontFamily: "Geist Mono",
     fontSize: "8 pt",
@@ -157,7 +157,7 @@ export const STUDIO_SAMPLE_DATA = {
   expiryDate: "05 Dec 2026",
   ingredients: "Unbleached Wheat Flour, Water, Sea Salt, Sourdough Culture.",
   fssai: "11524036000842",
-  barcode: "8901234567890",
+  barcode: "104829",
   serial: "SN-261201-0042",
   nutrition: {
     servingSize: "100 g",

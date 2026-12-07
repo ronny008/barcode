@@ -155,3 +155,28 @@ export function validateBarcodeValue(
     }
   }
 }
+
+/**
+ * Generates a simple, compact numeric barcode (default 6 digits, even-length
+ * for high-density CODE128-C encoding) that avoids colliding with existing codes.
+ */
+export function generateShortBarcodeNumber(
+  existingCodes?: Iterable<string>,
+  digits = 6
+): string {
+  const safeDigits = Math.max(4, Math.min(10, Math.floor(digits)));
+  const min = 10 ** (safeDigits - 1);
+  const max = 10 ** safeDigits - 1;
+  const existing = existingCodes ? new Set(existingCodes) : null;
+
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const candidate = String(
+      Math.floor(min + Math.random() * (max - min + 1))
+    );
+    if (!existing || !existing.has(candidate)) {
+      return candidate;
+    }
+  }
+
+  return String(Date.now()).slice(-safeDigits).padStart(safeDigits, "1");
+}

@@ -17,6 +17,7 @@ import {
   X,
   CheckCircle2,
   Plus,
+  RefreshCw,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -44,6 +45,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { LiveLabelPreview } from "./live-label-preview";
 import { Ean13Barcode } from "./ean13-barcode";
 import { preloadBarcodeDetector } from "@/lib/barcode/barcode-detector.service";
+import { generateShortBarcodeNumber } from "@/lib/barcode/barcode-validation";
 import { useHardwareScanner } from "@/hooks/use-hardware-scanner";
 
 const BarcodeScannerModal = dynamic(
@@ -120,7 +122,7 @@ export function QuickPrintWorkspace() {
   const [newSku, setNewSku] = useState("");
   const [newWeight, setNewWeight] = useState("250 g");
   const [newMrp, setNewMrp] = useState("160.00");
-  const [newEan13, setNewEan13] = useState("8901234567951");
+  const [newEan13, setNewEan13] = useState("104829");
   const [newIngredients, setNewIngredients] = useState(
     "Wheat Flour, Water, Butter, Sea Salt."
   );
@@ -245,7 +247,9 @@ export function QuickPrintWorkspace() {
       sku: newSku.trim().toUpperCase(),
       weight: newWeight.trim() || "250 g",
       mrp: newMrp.trim() || "150.00",
-      ean13: newEan13.trim() || "8901234567951",
+      ean13:
+        newEan13.trim() ||
+        generateShortBarcodeNumber(products.map((p) => p.ean13)),
       ingredients:
         newIngredients.trim() || "Wheat Flour, Water, Sea Salt.",
       allergen: newAllergen.trim() || "Contains Wheat (Gluten).",
@@ -976,14 +980,32 @@ export function QuickPrintWorkspace() {
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-[12px] font-medium text-slate-700">
-                    EAN-13 Barcode
+                    Barcode (Short / EAN-13)
                   </label>
-                  <input
-                    type="text"
-                    value={newEan13}
-                    onChange={(e) => setNewEan13(e.target.value)}
-                    className="mt-1 h-9 w-full rounded-[8px] border border-slate-200 px-2.5 font-mono text-[12px] focus:border-blue-500 focus:outline-none"
-                  />
+                  <div className="mt-1 flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={newEan13}
+                      onChange={(e) => setNewEan13(e.target.value)}
+                      placeholder="e.g. 104829"
+                      className="h-9 min-w-0 flex-1 rounded-[8px] border border-slate-200 px-2.5 font-mono text-[12px] focus:border-blue-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNewEan13(
+                          generateShortBarcodeNumber(
+                            products.map((p) => p.ean13)
+                          )
+                        )
+                      }
+                      title="Generate short 6-digit barcode"
+                      className="inline-flex h-9 shrink-0 items-center gap-1 rounded-[8px] border border-slate-200 bg-slate-50 px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      <RefreshCw className="size-3" />
+                      <span>Short</span>
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label className="block text-[12px] font-medium text-slate-700">

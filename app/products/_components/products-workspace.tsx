@@ -18,6 +18,7 @@ import {
   CheckCircle2,
   Trash2,
   Printer,
+  RefreshCw,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -38,6 +39,7 @@ import {
   INITIAL_CATALOG_PRODUCTS,
   ProductStockStatus,
 } from "./products-data";
+import { generateShortBarcodeNumber } from "@/lib/barcode/barcode-validation";
 
 const CATEGORIES = [
   "All Categories",
@@ -90,7 +92,7 @@ export function ProductsWorkspace() {
   const [formSku, setFormSku] = useState("");
   const [formWeight, setFormWeight] = useState("250 g");
   const [formCategory, setFormCategory] = useState("Artisan Breads");
-  const [formBarcode, setFormBarcode] = useState("8901234567944");
+  const [formBarcode, setFormBarcode] = useState("104829");
   const [formHsnGst, setFormHsnGst] = useState("1905 • 5%");
   const [formMrp, setFormMrp] = useState("160.00");
   const [formUnits, setFormUnits] = useState("120");
@@ -198,7 +200,9 @@ export function ProductsWorkspace() {
             sku: cols[1].toUpperCase(),
             weight: cols[2] || "250 g",
             category: cols[3] || "Artisan Breads",
-            barcode: cols[4] || "8901234567951",
+            barcode:
+              cols[4] ||
+              generateShortBarcodeNumber(products.map((p) => p.barcode)),
             hsnGst: cols[5] || "1905 • 5%",
             mrp: cols[6] || "160.00",
             units: parseInt(cols[7] || "100", 10) || 100,
@@ -230,7 +234,9 @@ export function ProductsWorkspace() {
     setFormSku("");
     setFormWeight("250 g");
     setFormCategory("Artisan Breads");
-    setFormBarcode("8901234567944");
+    setFormBarcode(
+      generateShortBarcodeNumber(products.map((p) => p.barcode))
+    );
     setFormHsnGst("1905 • 5%");
     setFormMrp("160.00");
     setFormUnits("120");
@@ -951,14 +957,32 @@ export function ProductsWorkspace() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[12px] font-medium text-slate-700">
-                    EAN-13 Barcode
+                    Barcode (Short / EAN-13)
                   </label>
-                  <input
-                    type="text"
-                    value={formBarcode}
-                    onChange={(e) => setFormBarcode(e.target.value)}
-                    className="mt-1 h-9 w-full rounded-[8px] border border-slate-200 px-3 font-mono text-[12.5px] focus:border-blue-500 focus:outline-none"
-                  />
+                  <div className="mt-1 flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={formBarcode}
+                      onChange={(e) => setFormBarcode(e.target.value)}
+                      placeholder="e.g. 104829"
+                      className="h-9 min-w-0 flex-1 rounded-[8px] border border-slate-200 px-3 font-mono text-[12.5px] focus:border-blue-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormBarcode(
+                          generateShortBarcodeNumber(
+                            products.map((p) => p.barcode)
+                          )
+                        )
+                      }
+                      title="Generate short 6-digit barcode"
+                      className="inline-flex h-9 shrink-0 items-center gap-1 rounded-[8px] border border-slate-200 bg-slate-50 px-2.5 text-[11.5px] font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      <RefreshCw className="size-3.5" />
+                      <span>Short</span>
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label className="block text-[12px] font-medium text-slate-700">

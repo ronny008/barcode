@@ -31,8 +31,8 @@ export const Ean13Barcode = React.memo(function Ean13Barcode({
     <BarcodeGenerator
       value={code}
       format={resolvedFormat}
-      width={resolvedFormat === "CODE128" ? 1.2 : 1.35}
-      height={34}
+      width={resolvedFormat === "CODE128" ? 1.3 : 1.35}
+      height={resolvedFormat === "CODE128" ? 30 : 34}
       margin={6}
       fontSize={10}
       fluid={fluid}

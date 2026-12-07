@@ -16,39 +16,18 @@ interface TeamMember {
   role: "Owner" | "Designer" | "Printer Operator";
 }
 
-const INITIAL_TEAM: TeamMember[] = [
-  {
-    id: "rohan",
-    name: "Rohan Kulkarni",
-    email: "rohan@boulangerie.in",
-    role: "Owner",
-  },
-  {
-    id: "ananya",
-    name: "Ananya Nair",
-    email: "ananya@boulangerie.in",
-    role: "Designer",
-  },
-  {
-    id: "aarav",
-    name: "Aarav Mehta",
-    email: "aarav@boulangerie.in",
-    role: "Printer Operator",
-  },
-];
+const INITIAL_TEAM: TeamMember[] = [];
 
 export function SettingsWorkspace() {
   const [activeNav, setActiveNav] = useState<NavSection>("settings");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const [businessName, setBusinessName] = useState(
-    "Boulangerie & Co. Pvt. Ltd."
-  );
-  const [gstin, setGstin] = useState("29AABCB1234F1Z5");
-  const [fssaiNo, setFssaiNo] = useState("11524036000842");
+  const [businessName, setBusinessName] = useState("");
+  const [gstin, setGstin] = useState("");
+  const [fssaiNo, setFssaiNo] = useState("");
 
   const [team, setTeam] = useState<TeamMember[]>(INITIAL_TEAM);
-  const [apiKey, setApiKey] = useState("lc_live_98a4f2...e71c");
+  const [apiKey, setApiKey] = useState("Not generated");
   const [toast, setToast] = useState<string | null>(null);
 
   // Invite Member modal
@@ -232,6 +211,7 @@ export function SettingsWorkspace() {
                     type="text"
                     value={businessName}
                     onChange={(e) => setBusinessName(e.target.value)}
+                    placeholder="Enter business name"
                     className="mt-1.5 h-9.5 w-full rounded-[8px] border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 focus:outline-none"
                   />
                 </div>
@@ -264,6 +244,7 @@ export function SettingsWorkspace() {
                     type="text"
                     value={gstin}
                     onChange={(e) => setGstin(e.target.value)}
+                    placeholder="Enter GSTIN"
                     className="mt-1.5 h-9.5 w-full rounded-[8px] border border-slate-200 bg-white px-3 font-mono text-[12.5px] text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 focus:outline-none"
                   />
                 </div>
@@ -280,6 +261,7 @@ export function SettingsWorkspace() {
                     type="text"
                     value={fssaiNo}
                     onChange={(e) => setFssaiNo(e.target.value)}
+                    placeholder="Enter FSSAI licence number"
                     className="mt-1.5 h-9.5 w-full rounded-[8px] border border-slate-200 bg-white px-3 font-mono text-[12.5px] text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 focus:outline-none"
                   />
                 </div>
@@ -302,32 +284,38 @@ export function SettingsWorkspace() {
               </div>
 
               <div className="mt-3 divide-y divide-slate-100">
-                {team.map((member) => (
-                  <div
-                    key={member.id}
-                    className="flex items-center justify-between gap-3 py-3.5 first:pt-2 last:pb-1"
-                  >
-                    <div>
-                      <div className="text-[13.5px] font-semibold text-slate-900">
-                        {member.name}
-                      </div>
-                      <div className="mt-0.5 text-[12px] text-slate-500">
-                        {member.email}
-                      </div>
-                    </div>
-
-                    <span
-                      className={cn(
-                        "inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
-                        member.role === "Owner"
-                          ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80"
-                          : "bg-slate-100 text-slate-700 ring-1 ring-slate-200"
-                      )}
-                    >
-                      {member.role}
-                    </span>
+                {team.length === 0 ? (
+                  <div className="rounded-[8px] border border-dashed border-slate-200 py-6 text-center text-[13px] text-slate-500">
+                    No team members added yet.
                   </div>
-                ))}
+                ) : (
+                  team.map((member) => (
+                    <div
+                      key={member.id}
+                      className="flex items-center justify-between gap-3 py-3.5 first:pt-2 last:pb-1"
+                    >
+                      <div>
+                        <div className="text-[13.5px] font-semibold text-slate-900">
+                          {member.name}
+                        </div>
+                        <div className="mt-0.5 text-[12px] text-slate-500">
+                          {member.email}
+                        </div>
+                      </div>
+
+                      <span
+                        className={cn(
+                          "inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+                          member.role === "Owner"
+                            ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80"
+                            : "bg-slate-100 text-slate-700 ring-1 ring-slate-200"
+                        )}
+                      >
+                        {member.role}
+                      </span>
+                    </div>
+                  ))
+                )}
               </div>
             </section>
           </div>
@@ -351,13 +339,13 @@ export function SettingsWorkspace() {
                     Confirmed Physical Prints
                   </span>
                   <span className="font-mono font-semibold text-slate-900">
-                    18,420 / 50,000
+                    0 / 50,000
                   </span>
                 </div>
                 <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-100">
                   <div
                     className="h-full rounded-full bg-[#0F294A]"
-                    style={{ width: "36.8%" }}
+                    style={{ width: "0%" }}
                   />
                 </div>
                 <p className="mt-3 text-[11.5px] text-slate-500">
