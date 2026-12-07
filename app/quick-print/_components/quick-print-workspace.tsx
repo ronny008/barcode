@@ -3,12 +3,11 @@
 import React, {
   useCallback,
   useDeferredValue,
-  useEffect,
   useMemo,
-  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   Search,
@@ -44,7 +43,14 @@ import { NavSection, QuickPrintSidebar } from "./sidebar";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { LiveLabelPreview } from "./live-label-preview";
 import { Ean13Barcode } from "./ean13-barcode";
-import { BarcodeScannerModal } from "./barcode-scanner-modal";
+import { preloadBarcodeDetector } from "@/lib/barcode/barcode-detector.service";
+import { useHardwareScanner } from "@/hooks/use-hardware-scanner";
+
+const BarcodeScannerModal = dynamic(
+  () =>
+    import("./barcode-scanner-modal").then((m) => m.BarcodeScannerModal),
+  { ssr: false }
+);
 
 const emptySubscribe = () => () => {};
 
@@ -114,7 +120,7 @@ export function QuickPrintWorkspace() {
   const [newSku, setNewSku] = useState("");
   const [newWeight, setNewWeight] = useState("250 g");
   const [newMrp, setNewMrp] = useState("160.00");
-  const [newEan13, setNewEan13] = useState("8901234567953");
+  const [newEan13, setNewEan13] = useState("8901234567951");
   const [newIngredients, setNewIngredients] = useState(
     "Wheat Flour, Water, Butter, Sea Salt."
   );
@@ -239,7 +245,7 @@ export function QuickPrintWorkspace() {
       sku: newSku.trim().toUpperCase(),
       weight: newWeight.trim() || "250 g",
       mrp: newMrp.trim() || "150.00",
-      ean13: newEan13.trim() || "8901234567953",
+      ean13: newEan13.trim() || "8901234567951",
       ingredients:
         newIngredients.trim() || "Wheat Flour, Water, Sea Salt.",
       allergen: newAllergen.trim() || "Contains Wheat (Gluten).",
@@ -367,47 +373,10 @@ export function QuickPrintWorkspace() {
     [products]
   );
 
-  // Global USB HID barcode scanner listener (works when not typing in an input)
-  const usbBufferRef = useRef("");
-  const usbLastKeyTimeRef = useRef(0);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const tag = target?.tagName;
-      if (
-        tag === "INPUT" ||
-        tag === "TEXTAREA" ||
-        tag === "SELECT" ||
-        target?.isContentEditable
-      ) {
-        return;
-      }
-
-      const now = Date.now();
-      if (now - usbLastKeyTimeRef.current > 120) {
-        usbBufferRef.current = "";
-      }
-      usbLastKeyTimeRef.current = now;
-
-      if (e.key === "Enter") {
-        const scanned = usbBufferRef.current.trim();
-        usbBufferRef.current = "";
-        if (scanned.length >= 4) {
-          e.preventDefault();
-          handleBarcodeDetected(scanned);
-        }
-        return;
-      }
-
-      if (e.key.length === 1) {
-        usbBufferRef.current += e.key;
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleBarcodeDetected]);
+  useHardwareScanner({
+    enabled: !scannerOpen && !addProductOpen,
+    onScan: handleBarcodeDetected,
+  });
 
   const quickQuantities = [10, 25, 50, 100];
 
@@ -530,6 +499,8 @@ export function QuickPrintWorkspace() {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
+                    onMouseEnter={() => preloadBarcodeDetector()}
+                    onFocus={() => preloadBarcodeDetector()}
                     onClick={() => setScannerOpen((v) => !v)}
                     className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-3 text-[12.5px] font-medium text-slate-700 transition-colors hover:bg-slate-50"
                   >

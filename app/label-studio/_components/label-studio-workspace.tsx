@@ -145,6 +145,21 @@ export function LabelStudioWorkspace() {
     dir: -1 | 1;
     moved: boolean;
   } | null>(null);
+  const [canvasSize, setCanvasSize] = useState({ widthMm: 75, heightMm: 50 });
+  const [canvasOffset, setCanvasOffset] = useState({ x: 0, y: 0 });
+  const canvasDragRef = useRef<{
+    startClientX: number;
+    startClientY: number;
+    startX: number;
+    startY: number;
+  } | null>(null);
+  const canvasResizeRef = useRef<{
+    startClientX: number;
+    startClientY: number;
+    startW: number;
+    startH: number;
+    axis: "x" | "y" | "both";
+  } | null>(null);
 
   // Save Template modal
   const [saveModalOpen, setSaveModalOpen] = useState(false);
@@ -155,26 +170,94 @@ export function LabelStudioWorkspace() {
   const [templateVersion, setTemplateVersion] = useState("v2.4");
   const [saveAsNew, setSaveAsNew] = useState(false);
 
-  const defaultTemplates: SavedTemplateRecord[] = useMemo(
-    () =>
-      LABEL_TEMPLATES.map((t, idx) => ({
-        id: t.id,
-        name: t.name,
-        version:
-          idx === 0
-            ? "v2.4"
-            : idx === 1
-              ? "v1.8"
-              : idx === 2
-                ? "v1.2"
-                : "v1.0",
-        dimensions: t.dimensions,
-        mediaType: t.mediaType,
-        layers: INITIAL_STUDIO_LAYERS,
-        updatedAt: "04 Dec 2026",
-      })),
-    []
-  );
+  const defaultTemplates: SavedTemplateRecord[] = useMemo(() => {
+    const pick = (ids: string[]) =>
+      INITIAL_STUDIO_LAYERS.filter((l) => ids.includes(l.id));
+
+    const nutritionLayer: StudioLayer = {
+      id: "nutrition-facts",
+      name: "Nutrition Facts",
+      typeLabel: "FSSAI Table",
+      kind: "nutrition",
+      visible: true,
+      locked: false,
+      x: "4.0",
+      y: "25.0",
+      width: "67.0",
+      rotation: "0°",
+      sourceVariable: "{{nutrition.*}}",
+      fallbackText: "Per 100 g",
+      format: "Plain Text",
+      fontFamily: "Instrument Sans",
+      fontSize: "7.5 pt",
+      fontWeight: "Regular",
+      align: "left",
+    };
+
+    const serialLayer: StudioLayer = {
+      id: "serial-carton",
+      name: "Serial No. Layer",
+      typeLabel: "Serial No.",
+      kind: "serial",
+      visible: true,
+      locked: false,
+      x: "4.0",
+      y: "35.0",
+      width: "40.0",
+      rotation: "0°",
+      sourceVariable: "{{job.serial}}",
+      fallbackText: "Serial No.",
+      format: "Plain Text",
+      fontFamily: "Geist Mono",
+      fontSize: "9 pt",
+      fontWeight: "Medium",
+      align: "left",
+    };
+
+    const layersById: Record<string, StudioLayer[]> = {
+      "fssai-75x50": INITIAL_STUDIO_LAYERS,
+      "fssai-50x30": pick([
+        "product-title",
+        "fssai-veg-mark",
+        "mrp-price",
+        "batch-dates",
+        "ean13-barcode",
+      ]),
+      "master-carton-100x75": [
+        ...pick(["product-title", "batch-dates", "ean13-barcode"]),
+        serialLayer,
+      ],
+      "fssai-nutrition-75x50": [...INITIAL_STUDIO_LAYERS, nutritionLayer],
+      "allergen-60x40": pick([
+        "product-title",
+        "fssai-veg-mark",
+        "ingredients",
+        "batch-dates",
+      ]),
+      "pastry-seal-40x25": pick([
+        "product-title",
+        "fssai-veg-mark",
+        "mrp-price",
+      ]),
+    };
+
+    return LABEL_TEMPLATES.map((t, idx) => ({
+      id: t.id,
+      name: t.name,
+      version:
+        idx === 0
+          ? "v2.4"
+          : idx === 1
+            ? "v1.8"
+            : idx === 2
+              ? "v1.2"
+              : "v1.0",
+      dimensions: t.dimensions,
+      mediaType: t.mediaType,
+      layers: layersById[t.id] ?? INITIAL_STUDIO_LAYERS,
+      updatedAt: "04 Dec 2026",
+    }));
+  }, []);
 
   const savedTemplates = useSyncExternalStore(
     subscribeProducts,
@@ -185,13 +268,27 @@ export function LabelStudioWorkspace() {
   const handleSelectTemplate = (id: string) => {
     const found = savedTemplates.find((t) => t.id === id);
     if (!found) return;
+    const dimMatch = /(\d+)\s*[×x]\s*(\d+)/i.exec(found.dimensions);
+    if (dimMatch) {
+      setCanvasSize({
+        widthMm: parseInt(dimMatch[1], 10) || 75,
+        heightMm: parseInt(dimMatch[2], 10) || 50,
+      });
+    }
+    setCanvasOffset({ x: 0, y: 0 });
     setActiveTemplateId(found.id);
     setTemplateName(found.name);
     setTemplateVersion(found.version);
     setDraftLayers(found.layers);
+    if (
+      found.layers.length > 0 &&
+      !found.layers.some((l) => l.id === selectedLayerId)
+    ) {
+      setSelectedLayerId(found.layers[0].id);
+    }
     setHistory([]);
     setRedoStack([]);
-    showToast(`Loaded "${found.name}" (${found.version})`);
+    showToast(`Loaded "${found.name}" (${found.dimensions})`);
   };
 
   const selectedLayer = useMemo(() => {
@@ -263,7 +360,7 @@ export function LabelStudioWorkspace() {
         id,
         name: cleanName,
         version: cleanVersion,
-        dimensions: "75 × 50 mm",
+        dimensions: `${canvasSize.widthMm} × ${canvasSize.heightMm} mm`,
         mediaType: "Thermal Die-Cut",
         layers,
         updatedAt: "Just now",
@@ -580,6 +677,80 @@ export function LabelStudioWorkspace() {
     setDragPreview(null);
   };
 
+  const handleCanvasDragStart = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    canvasDragRef.current = {
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startX: canvasOffset.x,
+      startY: canvasOffset.y,
+    };
+  };
+
+  const handleCanvasDragMove = (e: React.PointerEvent<HTMLElement>) => {
+    const drag = canvasDragRef.current;
+    if (!drag) return;
+    setCanvasOffset({
+      x: drag.startX + (e.clientX - drag.startClientX),
+      y: drag.startY + (e.clientY - drag.startClientY),
+    });
+  };
+
+  const handleCanvasDragEnd = (e: React.PointerEvent<HTMLElement>) => {
+    if (!canvasDragRef.current) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    canvasDragRef.current = null;
+  };
+
+  const handleCanvasResizeStart = (
+    axis: "x" | "y" | "both",
+    e: React.PointerEvent<HTMLSpanElement>
+  ) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    canvasResizeRef.current = {
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startW: canvasSize.widthMm,
+      startH: canvasSize.heightMm,
+      axis,
+    };
+  };
+
+  const handleCanvasResizeMove = (e: React.PointerEvent<HTMLSpanElement>) => {
+    const resize = canvasResizeRef.current;
+    if (!resize) return;
+    e.stopPropagation();
+    const pxPerMm = (zoom / 150) * (410 / 75);
+    const dxMm = (e.clientX - resize.startClientX) / pxPerMm;
+    const dyMm = (e.clientY - resize.startClientY) / pxPerMm;
+
+    setCanvasSize({
+      widthMm:
+        resize.axis === "y"
+          ? resize.startW
+          : Math.round(Math.max(40, Math.min(130, resize.startW + dxMm))),
+      heightMm:
+        resize.axis === "x"
+          ? resize.startH
+          : Math.round(Math.max(25, Math.min(100, resize.startH + dyMm))),
+    });
+  };
+
+  const handleCanvasResizeEnd = (e: React.PointerEvent<HTMLSpanElement>) => {
+    if (!canvasResizeRef.current) return;
+    e.stopPropagation();
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    canvasResizeRef.current = null;
+  };
+
   const getLayerStyle = (id: string): React.CSSProperties => {
     const layer = getLayerObj(id);
     if (!layer) return {};
@@ -810,6 +981,49 @@ export function LabelStudioWorkspace() {
             >
               {zoom}%
             </button>
+
+            <div className="h-4 w-px bg-slate-200" />
+
+            {/* Editable Canvas Size (mm) */}
+            <div className="hidden items-center gap-1 text-[11.5px] text-slate-500 sm:flex">
+              <span>Canvas:</span>
+              <input
+                type="number"
+                min={40}
+                max={130}
+                value={canvasSize.widthMm}
+                onChange={(e) =>
+                  setCanvasSize((prev) => ({
+                    ...prev,
+                    widthMm: Math.max(
+                      40,
+                      Math.min(130, parseInt(e.target.value, 10) || 75)
+                    ),
+                  }))
+                }
+                aria-label="Canvas width in mm"
+                className="h-7 w-12 rounded-[6px] border border-slate-200 bg-white px-1.5 text-center font-mono text-[11.5px] text-slate-900 focus:border-blue-500 focus:outline-none"
+              />
+              <span>×</span>
+              <input
+                type="number"
+                min={25}
+                max={100}
+                value={canvasSize.heightMm}
+                onChange={(e) =>
+                  setCanvasSize((prev) => ({
+                    ...prev,
+                    heightMm: Math.max(
+                      25,
+                      Math.min(100, parseInt(e.target.value, 10) || 50)
+                    ),
+                  }))
+                }
+                aria-label="Canvas height in mm"
+                className="h-7 w-12 rounded-[6px] border border-slate-200 bg-white px-1.5 text-center font-mono text-[11.5px] text-slate-900 focus:border-blue-500 focus:outline-none"
+              />
+              <span>mm</span>
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
@@ -993,7 +1207,7 @@ export function LabelStudioWorkspace() {
                 </span>
               </div>
               <div className="mt-1 font-mono text-[11px] text-slate-500">
-                75 × 50 mm • Default
+                {canvasSize.widthMm} × {canvasSize.heightMm} mm • Default
               </div>
             </div>
           </aside>
@@ -1001,39 +1215,102 @@ export function LabelStudioWorkspace() {
           {/* Center Canvas Area */}
           <main className="relative flex flex-1 items-center justify-center overflow-auto bg-[#EEF2F6] p-6 sm:p-10">
             <div
-              className="origin-center transition-transform duration-150"
+              className="origin-center"
               style={{
-                transform: `scale(${zoom / 150})`,
+                transform: `translate(${canvasOffset.x}px, ${canvasOffset.y}px) scale(${zoom / 150})`,
               }}
             >
+              {/* Canvas Drag Bar */}
+              <div className="mb-2 ml-7 flex items-center justify-between gap-2">
+                <div
+                  onPointerDown={handleCanvasDragStart}
+                  onPointerMove={handleCanvasDragMove}
+                  onPointerUp={handleCanvasDragEnd}
+                  className="inline-flex cursor-grab items-center gap-1.5 rounded-full border border-slate-200 bg-white/90 px-2.5 py-0.5 text-[10.5px] font-medium text-slate-600 shadow-2xs select-none active:cursor-grabbing"
+                  title="Drag to move the canvas"
+                >
+                  <span>⋮⋮</span>
+                  <span>
+                    {canvasSize.widthMm} × {canvasSize.heightMm} mm Canvas
+                  </span>
+                </div>
+                {(canvasOffset.x !== 0 ||
+                  canvasOffset.y !== 0 ||
+                  canvasSize.widthMm !== 75 ||
+                  canvasSize.heightMm !== 50) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCanvasOffset({ x: 0, y: 0 });
+                      setCanvasSize({ widthMm: 75, heightMm: 50 });
+                    }}
+                    className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-medium text-blue-600 hover:bg-slate-50"
+                  >
+                    Reset Canvas
+                  </button>
+                )}
+              </div>
+
               {/* Horizontal Ruler */}
-              <div className="mb-1.5 ml-7 flex w-[410px] justify-between font-mono text-[10px] text-slate-400 select-none">
+              <div
+                className="mb-1.5 ml-7 flex justify-between font-mono text-[10px] text-slate-400 select-none"
+                style={{
+                  width: `${Math.round(canvasSize.widthMm * (410 / 75))}px`,
+                }}
+              >
                 <span>0</span>
-                <span>15</span>
-                <span>30</span>
-                <span>45</span>
-                <span>60</span>
-                <span>75 mm</span>
+                <span>{Math.round(canvasSize.widthMm * 0.2)}</span>
+                <span>{Math.round(canvasSize.widthMm * 0.4)}</span>
+                <span>{Math.round(canvasSize.widthMm * 0.6)}</span>
+                <span>{Math.round(canvasSize.widthMm * 0.8)}</span>
+                <span>{canvasSize.widthMm} mm</span>
               </div>
 
               <div className="flex items-stretch">
                 {/* Vertical Ruler */}
                 <div className="mr-2 flex w-5 flex-col justify-between py-0.5 text-right font-mono text-[10px] text-slate-400 select-none">
                   <span>0</span>
-                  <span>25</span>
-                  <span>50</span>
+                  <span>{Math.round(canvasSize.heightMm / 2)}</span>
+                  <span>{canvasSize.heightMm}</span>
                 </div>
 
-                {/* Label Canvas (75x50mm aspect ratio) */}
+                {/* Label Canvas */}
                 <div
-                  className="label-paper relative w-[410px] rounded-[6px] border border-slate-300 bg-white p-4 shadow-md"
+                  onPointerDown={handleCanvasDragStart}
+                  onPointerMove={handleCanvasDragMove}
+                  onPointerUp={handleCanvasDragEnd}
+                  className="label-paper relative cursor-grab rounded-[6px] border border-slate-300 bg-white p-4 shadow-md active:cursor-grabbing"
                   style={{
+                    width: `${Math.round(canvasSize.widthMm * (410 / 75))}px`,
+                    minHeight: `${Math.round(canvasSize.heightMm * (410 / 75))}px`,
                     backgroundImage: snapEnabled
                       ? "linear-gradient(to right, rgba(226, 232, 240, 0.45) 1px, transparent 1px), linear-gradient(to bottom, rgba(226, 232, 240, 0.45) 1px, transparent 1px)"
                       : undefined,
                     backgroundSize: snapEnabled ? "14px 14px" : undefined,
                   }}
                 >
+                  {/* Canvas Resize Handles (Right, Bottom, Corner) */}
+                  <span
+                    onPointerDown={(e) => handleCanvasResizeStart("x", e)}
+                    onPointerMove={handleCanvasResizeMove}
+                    onPointerUp={handleCanvasResizeEnd}
+                    title="Drag to resize canvas width"
+                    className="absolute top-3 -right-1.5 bottom-3 z-20 w-3 cursor-ew-resize"
+                  />
+                  <span
+                    onPointerDown={(e) => handleCanvasResizeStart("y", e)}
+                    onPointerMove={handleCanvasResizeMove}
+                    onPointerUp={handleCanvasResizeEnd}
+                    title="Drag to resize canvas height"
+                    className="absolute right-3 -bottom-1.5 left-3 z-20 h-3 cursor-ns-resize"
+                  />
+                  <span
+                    onPointerDown={(e) => handleCanvasResizeStart("both", e)}
+                    onPointerMove={handleCanvasResizeMove}
+                    onPointerUp={handleCanvasResizeEnd}
+                    title="Drag corner to resize canvas"
+                    className="absolute -right-1.5 -bottom-1.5 z-30 size-3.5 cursor-nwse-resize rounded-xs border border-blue-500 bg-white shadow-xs"
+                  />
                   {/* Row 1: Organization + Product Title + Veg Mark */}
                   {(hasLayer("product-title") || hasLayer("fssai-veg-mark")) && (
                     <div className="flex items-start justify-between gap-3">

@@ -90,7 +90,7 @@ export function ProductsWorkspace() {
   const [formSku, setFormSku] = useState("");
   const [formWeight, setFormWeight] = useState("250 g");
   const [formCategory, setFormCategory] = useState("Artisan Breads");
-  const [formBarcode, setFormBarcode] = useState("8901234567946");
+  const [formBarcode, setFormBarcode] = useState("8901234567944");
   const [formHsnGst, setFormHsnGst] = useState("1905 • 5%");
   const [formMrp, setFormMrp] = useState("160.00");
   const [formUnits, setFormUnits] = useState("120");
@@ -198,7 +198,7 @@ export function ProductsWorkspace() {
             sku: cols[1].toUpperCase(),
             weight: cols[2] || "250 g",
             category: cols[3] || "Artisan Breads",
-            barcode: cols[4] || "8901234567953",
+            barcode: cols[4] || "8901234567951",
             hsnGst: cols[5] || "1905 • 5%",
             mrp: cols[6] || "160.00",
             units: parseInt(cols[7] || "100", 10) || 100,
@@ -230,7 +230,7 @@ export function ProductsWorkspace() {
     setFormSku("");
     setFormWeight("250 g");
     setFormCategory("Artisan Breads");
-    setFormBarcode("8901234567946");
+    setFormBarcode("8901234567944");
     setFormHsnGst("1905 • 5%");
     setFormMrp("160.00");
     setFormUnits("120");

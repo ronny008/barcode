@@ -8,7 +8,7 @@ const QUICK_PRINT_KEY = "labelcraft_quick_print_products_v2";
 const CATALOG_KEY = "labelcraft_catalog_products_v3";
 const QUEUE_KEY = "labelcraft_print_queue_v2";
 const STUDIO_KEY = "labelcraft_studio_layers_v1";
-const TEMPLATES_KEY = "labelcraft_saved_templates_v2";
+const TEMPLATES_KEY = "labelcraft_saved_templates_v3";
 const BATCHES_KEY = "labelcraft_batches_v2";
 const STORE_EVENT = "labelcraft-products-updated";
 
